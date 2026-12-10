@@ -67,9 +67,16 @@ export default function Teams() {
             >
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center rounded-md bg-neutral-100 px-2 py-0.5 text-xs font-semibold text-[#424245] tabular-nums">
-                    #{String(team.number).padStart(2, '0')}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center rounded-md bg-neutral-100 px-2 py-0.5 text-xs font-semibold text-[#424245] tabular-nums">
+                      #{String(team.number).padStart(2, '0')}
+                    </span>
+                    {team.group && (
+                      <span className="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-xs font-medium text-[#2563EB]">
+                        Group {team.group}
+                      </span>
+                    )}
+                  </div>
                   <Users className="h-4 w-4 text-neutral-400" />
                 </div>
 

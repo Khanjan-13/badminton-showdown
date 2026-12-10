@@ -1,4 +1,4 @@
-import { INITIAL_SETTINGS } from '../data/mockData';
+import { INITIAL_SETTINGS, TEAM_GROUP_BY_NUMBER } from '../data/mockData';
 
 export function parseCourtNumber(raw) {
   if (raw === null || raw === undefined || raw === '') return 0;
@@ -25,6 +25,33 @@ export function normalizeStatus(status) {
   return 'Upcoming';
 }
 
+export function normalizeGroupName(rawGroup) {
+  if (!rawGroup) return null;
+  const cleaned = String(rawGroup)
+    .replace(/group/i, '')
+    .trim()
+    .toUpperCase();
+  if (['A', 'B', 'C', 'D'].includes(cleaned)) return cleaned;
+  return cleaned || null;
+}
+
+export function normalizeMatchStage(rawMatch) {
+  const explicit = String(rawMatch?.stage ?? rawMatch?.match_stage ?? '')
+    .trim()
+    .toLowerCase();
+  if (explicit) return explicit;
+  const code = String(
+    rawMatch?.match_code ?? rawMatch?.match_id ?? rawMatch?.id ?? ''
+  )
+    .trim()
+    .toUpperCase();
+  if (code.startsWith('QF')) return 'quarter_final';
+  if (code.startsWith('SF')) return 'semi_final';
+  if (code === 'FINAL' || code.startsWith('F1')) return 'final';
+  if (Number(rawMatch?.round) === 6) return 'quarter_final';
+  return 'group';
+}
+
 export function normalizeTeamRef(rawTeam, fallbackName, fallbackPlayers) {
   if (rawTeam && typeof rawTeam === 'object') {
     const p1 = rawTeam.player1 ?? rawTeam.player_1 ?? '';
@@ -37,18 +64,23 @@ export function normalizeTeamRef(rawTeam, fallbackName, fallbackPlayers) {
       ),
       player1: p1,
       player2: p2,
+      group: normalizeGroupName(
+        rawTeam.group ?? rawTeam.group_name ?? rawTeam.pool
+      ),
     };
   }
   if (typeof rawTeam === 'string' && rawTeam.trim()) {
     return {
       name: rawTeam.trim(),
       players: fallbackPlayers || '',
+      group: null,
     };
   }
   if (fallbackName) {
     return {
       name: String(fallbackName),
       players: fallbackPlayers || '',
+      group: null,
     };
   }
   return null;
@@ -80,6 +112,7 @@ export function normalizeMatch(m) {
     ...m,
     id: String(m.id ?? m.matchId ?? m.match_id ?? ''),
     displayId: String(m.match_code ?? m.match_id ?? m.id ?? ''),
+    stage: normalizeMatchStage(m),
     round: Number(m.round ?? 1) || 1,
     courtId: parseCourtNumber(m.courtId ?? m.court_id ?? m.court),
     teamAId,
@@ -109,6 +142,13 @@ export function normalizeTeam(rawTeam, index, leaderboardById) {
     name: String(rawTeam.name ?? rawTeam.team_name ?? `Team ${number}`),
     player1: String(rawTeam.player1 ?? rawTeam.player_1 ?? 'TBD'),
     player2: String(rawTeam.player2 ?? rawTeam.player_2 ?? 'TBD'),
+    group: normalizeGroupName(
+      rawTeam.group ??
+        rawTeam.group_name ??
+        rawTeam.pool ??
+        standing?.group ??
+        TEAM_GROUP_BY_NUMBER[number]
+    ),
     matchesPlayed:
       Number(
         rawTeam.matchesPlayed ??
@@ -194,6 +234,12 @@ export function computeStandingsFromData(teams, matches) {
       name: String(team.name ?? team.team_name ?? `Team ${number}`),
       player1: String(team.player1 ?? team.player_1 ?? 'TBD'),
       player2: String(team.player2 ?? team.player_2 ?? 'TBD'),
+      group: normalizeGroupName(
+        team.group ??
+          team.group_name ??
+          team.pool ??
+          TEAM_GROUP_BY_NUMBER[number]
+      ),
       matchesPlayed: 0,
       wins: 0,
       losses: 0,
@@ -255,6 +301,7 @@ export function computeStandingsFromData(teams, matches) {
     player1: entry.player1,
     player2: entry.player2,
     playersLabel: `${entry.player1} & ${entry.player2}`,
+    group: entry.group,
     matchesPlayed: entry.matchesPlayed,
     wins: entry.wins,
     losses: entry.losses,
@@ -288,6 +335,116 @@ export function buildCourtSnapshots(enrichedMatches, totalCourts = 3) {
     });
   }
   return courts;
+}
+
+export function buildCourtUpcoming(enrichedMatches, totalCourts = 3) {
+  const courts = [];
+  for (let courtId = 1; courtId <= totalCourts; courtId += 1) {
+    const upcoming = enrichedMatches
+      .filter((m) => m.courtId === courtId && m.status === 'Upcoming')
+      .sort((a, b) => a.round - b.round);
+
+    courts.push({
+      courtId,
+      courtName: `Court ${courtId}`,
+      nextMatch: upcoming[0] || null,
+      queue: upcoming.slice(1),
+      totalUpcoming: upcoming.length,
+    });
+  }
+  return courts;
+}
+
+export function buildQuarterFinalOverview(matches, leaderboard) {
+  const groupNames = ['A', 'B', 'C', 'D'];
+  const hasGroups = leaderboard.some((entry) =>
+    groupNames.includes(entry.group)
+  );
+
+  const groupMatches = matches.filter((m) => m.stage === 'group');
+  const quarterFinalMatches = matches.filter((m) => m.stage === 'quarter_final');
+
+  const groupStageComplete =
+    groupMatches.length > 0 &&
+    groupMatches.every((m) => m.status === 'Completed');
+
+  const groups = groupNames.map((groupName) => {
+    const members = leaderboard
+      .filter((entry) => entry.group === groupName)
+      .sort(
+        (a, b) =>
+          b.wins - a.wins ||
+          b.pointDifference - a.pointDifference ||
+          b.pointsScored - a.pointsScored ||
+          a.teamNumber - b.teamNumber
+      )
+      .map((entry, idx) => ({
+        ...entry,
+        groupRank: idx + 1,
+        qualified: idx < 2,
+      }));
+
+    return {
+      groupName,
+      teams: members,
+      qualifiers: members.slice(0, 2),
+    };
+  });
+
+  const getQualifier = (groupName, seedIndex) =>
+    groups.find((g) => g.groupName === groupName)?.qualifiers[seedIndex] || null;
+
+  const projectedMatchups = hasGroups
+    ? [
+        {
+          id: 'QF1',
+          label: 'Quarter-Final 1',
+          courtId: 1,
+          seedA: 'Group A #1',
+          seedB: 'Group B #2',
+          teamA: getQualifier('A', 0),
+          teamB: getQualifier('B', 1),
+        },
+        {
+          id: 'QF2',
+          label: 'Quarter-Final 2',
+          courtId: 2,
+          seedA: 'Group B #1',
+          seedB: 'Group A #2',
+          teamA: getQualifier('B', 0),
+          teamB: getQualifier('A', 1),
+        },
+        {
+          id: 'QF3',
+          label: 'Quarter-Final 3',
+          courtId: 3,
+          seedA: 'Group C #1',
+          seedB: 'Group D #2',
+          teamA: getQualifier('C', 0),
+          teamB: getQualifier('D', 1),
+        },
+        {
+          id: 'QF4',
+          label: 'Quarter-Final 4',
+          courtId: 1,
+          seedA: 'Group D #1',
+          seedB: 'Group C #2',
+          teamA: getQualifier('D', 0),
+          teamB: getQualifier('C', 1),
+        },
+      ]
+    : [];
+
+  return {
+    hasGroups,
+    groupStageComplete,
+    totalGroupMatches: groupMatches.length,
+    completedGroupMatches: groupMatches.filter((m) => m.status === 'Completed')
+      .length,
+    groups,
+    quarterFinalMatches,
+    projectedMatchups,
+  };
 }
 
 export async function fetchMatchesWithJoin(client, filters = {}) {

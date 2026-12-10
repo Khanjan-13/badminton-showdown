@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Clock, CheckCircle2, Radio, RefreshCw, Trophy } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Clock,
+  CheckCircle2,
+  MapPin,
+  Radio,
+  RefreshCw,
+  Search,
+  Trophy,
+} from 'lucide-react';
 import BrandLogo from '../components/common/BrandLogo';
 import Card from '../components/common/Card';
 import StatusBadge from '../components/common/StatusBadge';
 import LeaderboardTable from '../components/leaderboard/LeaderboardTable';
+import QuarterFinalsSection from '../components/tournament/QuarterFinalsSection';
 import {
   EmptyState,
   ErrorState,
@@ -20,6 +29,7 @@ export default function LiveScoreboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [playerQuery, setPlayerQuery] = useState('');
 
   const loadScoreboard = useCallback(async (isBackground = false) => {
     if (isBackground) {
@@ -60,6 +70,37 @@ export default function LiveScoreboard() {
       unsubscribe();
     };
   }, [loadScoreboard]);
+
+  const playerMatches = useMemo(() => {
+    const q = playerQuery.trim().toLowerCase();
+    const allMatches = data?.allMatches || [];
+    if (!q) return [];
+
+    const statusPriority = { Live: 0, Upcoming: 1, Completed: 2 };
+
+    return allMatches
+      .filter((m) => {
+        const haystack = [
+          m.teamA?.name,
+          m.teamA?.player1,
+          m.teamA?.player2,
+          m.teamA?.players,
+          m.teamB?.name,
+          m.teamB?.player1,
+          m.teamB?.player2,
+          m.teamB?.players,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(q);
+      })
+      .sort(
+        (a, b) =>
+          (statusPriority[a.status] ?? 3) - (statusPriority[b.status] ?? 3) ||
+          a.round - b.round
+      );
+  }, [data, playerQuery]);
 
   return (
     <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F]">
@@ -113,7 +154,7 @@ export default function LiveScoreboard() {
           <ErrorState message={error} onRetry={() => loadScoreboard(false)} />
         ) : (
           <div className="space-y-8">
-            {/* Three Court Sections */}
+            {/* 1. Three Active Court Sections */}
             <section>
               <div className="mb-4 flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -223,96 +264,213 @@ export default function LiveScoreboard() {
               </div>
             </section>
 
-            {/* Bottom Grid: Upcoming + Recent Completed + Leaderboard */}
-            <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-              <div className="space-y-6 xl:col-span-5">
-                {/* Upcoming Matches */}
-                <section>
-                  <div className="mb-3 flex items-center gap-2">
-                    <Clock className="h-4 w-4 text-neutral-500" />
-                    <h2 className="text-base font-semibold text-[#1D1D1F]">
-                      Upcoming Matches
-                    </h2>
-                  </div>
-
-                  {data.upcomingMatches.length === 0 ? (
-                    <EmptyState
-                      title="No upcoming matches"
-                      description="All scheduled tournament matches have started or finished."
-                    />
-                  ) : (
-                    <Card padding="p-0" className="divide-y divide-neutral-100 overflow-hidden">
-                      {data.upcomingMatches.map((m) => (
-                        <div
-                          key={m.id}
-                          className="flex items-center justify-between gap-3 px-4 py-3"
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-[#86868B]">
-                              {m.displayId || m.id} • Round {m.round} • Court {m.courtId}
-                            </div>
-                            <div className="mt-0.5 truncate text-sm font-semibold text-[#1D1D1F]">
-                              {m.teamA?.name} vs {m.teamB?.name}
-                            </div>
-                            <div className="truncate text-xs text-[#6E6E73]">
-                              {formatPlayers(m.teamA)} • {formatPlayers(m.teamB)}
-                            </div>
-                          </div>
-                          <StatusBadge status={m.status} />
-                        </div>
-                      ))}
-                    </Card>
-                  )}
-                </section>
-
-                {/* Recently Completed */}
-                <section>
-                  <div className="mb-3 flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                    <h2 className="text-base font-semibold text-[#1D1D1F]">
-                      Recently Completed
-                    </h2>
-                  </div>
-
-                  {data.recentCompleted.length === 0 ? (
-                    <EmptyState
-                      title="No completed matches yet"
-                      description="Final match results will appear here."
-                    />
-                  ) : (
-                    <Card padding="p-0" className="divide-y divide-neutral-100 overflow-hidden">
-                      {data.recentCompleted.map((m) => (
-                        <div
-                          key={m.id}
-                          className="flex items-center justify-between gap-3 px-4 py-3"
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-[#86868B]">
-                              {m.displayId || m.id} • Court {m.courtId}
-                            </div>
-                            <div className="mt-0.5 truncate text-sm font-semibold text-[#1D1D1F]">
-                              {m.teamA?.name} vs {m.teamB?.name}
-                            </div>
-                            <div className="truncate text-xs font-medium text-emerald-700">
-                              Winner: {m.winner?.name} ({formatPlayers(m.winner)})
-                            </div>
-                          </div>
-                          <div className="shrink-0 text-right">
-                            <div className="text-base font-bold text-[#1D1D1F] tabular-nums">
-                              {m.scoreA} – {m.scoreB}
-                            </div>
-                            <div className="text-[11px] text-[#86868B]">
-                              {formatTimestamp(m.lastUpdated)}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </Card>
-                  )}
-                </section>
+            {/* 2. Court-Wise Upcoming Matches (3 Boxes) */}
+            <section>
+              <div className="mb-4 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-[#2563EB]" />
+                  <h2 className="text-base font-semibold tracking-tight text-[#1D1D1F] lg:text-lg">
+                    Upcoming Matches by Court
+                  </h2>
+                </div>
+                <span className="text-xs text-[#6E6E73]">
+                  Next scheduled matches per court
+                </span>
               </div>
 
-              {/* Tournament Leaderboard */}
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+                {(data.courtUpcoming || []).map((court) => (
+                  <Card key={court.courtId} padding="p-5">
+                    <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
+                      <span className="text-base font-semibold text-[#1D1D1F]">
+                        {court.courtName}
+                      </span>
+                      <span className="rounded-md bg-neutral-100 px-2 py-0.5 text-xs font-medium text-[#6E6E73]">
+                        {court.totalUpcoming} upcoming
+                      </span>
+                    </div>
+
+                    {court.nextMatch ? (
+                      <div className="mt-4 space-y-3">
+                        {/* Highlighted Next Match */}
+                        <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold tracking-wide text-[#2563EB] uppercase">
+                              Next Up • {court.nextMatch.displayId || court.nextMatch.id} • Round{' '}
+                              {court.nextMatch.round}
+                            </span>
+                            <StatusBadge status={court.nextMatch.status} />
+                          </div>
+                          <div className="mt-2 text-sm font-semibold text-[#1D1D1F]">
+                            {court.nextMatch.teamA?.name} vs {court.nextMatch.teamB?.name}
+                          </div>
+                          <div className="mt-0.5 text-xs text-[#6E6E73]">
+                            {formatPlayers(court.nextMatch.teamA)} •{' '}
+                            {formatPlayers(court.nextMatch.teamB)}
+                          </div>
+                        </div>
+
+                        {/* Remaining Queue */}
+                        {court.queue.length > 0 && (
+                          <div className="divide-y divide-neutral-100 rounded-xl border border-neutral-100 bg-[#FBFBFD]">
+                            {court.queue.map((m) => (
+                              <div key={m.id} className="px-3 py-2.5">
+                                <div className="flex items-center justify-between text-[11px] font-semibold text-[#86868B]">
+                                  <span>
+                                    {m.displayId || m.id} • Round {m.round}
+                                  </span>
+                                  <span>Upcoming</span>
+                                </div>
+                                <div className="mt-0.5 truncate text-xs font-semibold text-[#1D1D1F]">
+                                  {m.teamA?.name} vs {m.teamB?.name}
+                                </div>
+                                <div className="truncate text-[11px] text-[#6E6E73]">
+                                  {formatPlayers(m.teamA)} • {formatPlayers(m.teamB)}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="mt-4 rounded-xl border border-dashed border-neutral-200 py-8 text-center text-xs text-[#6E6E73]">
+                        No upcoming matches remaining on {court.courtName}
+                      </div>
+                    )}
+                  </Card>
+                ))}
+              </div>
+            </section>
+
+            {/* 3. Find Your Court & Match */}
+            <section>
+              <Card padding="p-5 sm:p-6">
+                <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <MapPin className="h-4 w-4 text-[#2563EB]" />
+                      <h2 className="text-base font-semibold text-[#1D1D1F]">
+                        Find Your Court &amp; Match
+                      </h2>
+                    </div>
+                    <p className="mt-1 text-xs text-[#6E6E73] sm:text-sm">
+                      Enter your player name or team name to check which court your match is on.
+                    </p>
+                  </div>
+
+                  <div className="relative w-full md:w-80">
+                    <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+                    <input
+                      type="search"
+                      value={playerQuery}
+                      onChange={(e) => setPlayerQuery(e.target.value)}
+                      placeholder="Type your name (e.g. Khanjan)..."
+                      aria-label="Search player or team court"
+                      className="h-11 w-full rounded-xl border border-neutral-200 bg-[#FBFBFD] pr-4 pl-10 text-sm text-[#1D1D1F] placeholder:text-neutral-400 focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {playerQuery.trim() !== '' && (
+                  <div className="mt-5 border-t border-neutral-100 pt-4">
+                    {playerMatches.length === 0 ? (
+                      <p className="text-sm text-[#6E6E73]">
+                        No matches found for &ldquo;{playerQuery.trim()}&rdquo;. Check spelling or search by team number.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                        {playerMatches.map((m) => (
+                          <div
+                            key={m.id}
+                            className="flex flex-col justify-between rounded-xl border border-neutral-200/90 bg-[#FBFBFD] p-4"
+                          >
+                            <div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 rounded-md bg-[#2563EB] px-2.5 py-1 text-xs font-semibold text-white">
+                                  <MapPin className="h-3 w-3" />
+                                  Court {m.courtId}
+                                </span>
+                                <StatusBadge status={m.status} />
+                              </div>
+
+                              <div className="mt-2.5 text-xs font-semibold text-[#86868B]">
+                                {m.displayId || m.id} • Round {m.round}
+                              </div>
+                              <div className="mt-1 text-sm font-semibold text-[#1D1D1F]">
+                                {m.teamA?.name} vs {m.teamB?.name}
+                              </div>
+                              <div className="mt-0.5 text-xs text-[#6E6E73]">
+                                {formatPlayers(m.teamA)} • {formatPlayers(m.teamB)}
+                              </div>
+                            </div>
+
+                            {m.status !== 'Upcoming' && (
+                              <div className="mt-3 flex items-center justify-between border-t border-neutral-200/70 pt-2.5 text-xs">
+                                <span className="text-[#6E6E73]">Score</span>
+                                <span className="font-bold text-[#1D1D1F] tabular-nums">
+                                  {m.scoreA} – {m.scoreB}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </Card>
+            </section>
+
+            {/* 4. Group Standings (A-D) & Quarter-Finals */}
+            <QuarterFinalsSection quarterFinals={data.quarterFinals} />
+
+            {/* 5. Recently Completed + Tournament Standings */}
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+              <section className="xl:col-span-5">
+                <div className="mb-3 flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  <h2 className="text-base font-semibold text-[#1D1D1F]">
+                    Recently Completed
+                  </h2>
+                </div>
+
+                {data.recentCompleted.length === 0 ? (
+                  <EmptyState
+                    title="No completed matches yet"
+                    description="Final match results will appear here."
+                  />
+                ) : (
+                  <Card padding="p-0" className="divide-y divide-neutral-100 overflow-hidden">
+                    {data.recentCompleted.map((m) => (
+                      <div
+                        key={m.id}
+                        className="flex items-center justify-between gap-3 px-4 py-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#86868B]">
+                            {m.displayId || m.id} • Court {m.courtId}
+                          </div>
+                          <div className="mt-0.5 truncate text-sm font-semibold text-[#1D1D1F]">
+                            {m.teamA?.name} vs {m.teamB?.name}
+                          </div>
+                          <div className="truncate text-xs font-medium text-emerald-700">
+                            Winner: {m.winner?.name} ({formatPlayers(m.winner)})
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <div className="text-base font-bold text-[#1D1D1F] tabular-nums">
+                            {m.scoreA} – {m.scoreB}
+                          </div>
+                          <div className="text-[11px] text-[#86868B]">
+                            {formatTimestamp(m.lastUpdated)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </Card>
+                )}
+              </section>
+
               <section className="xl:col-span-7">
                 <div className="mb-3 flex items-center gap-2">
                   <Trophy className="h-4 w-4 text-[#2563EB]" />

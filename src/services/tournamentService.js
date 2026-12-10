@@ -77,6 +77,11 @@ function enrichMatch(match, teamMap) {
 
 export { getLeaderboard, getPublicScoreboard };
 
+export async function getQuarterFinalOverview() {
+  const scoreboard = await getPublicScoreboard();
+  return scoreboard.quarterFinals;
+}
+
 export async function getTeams() {
   if (USE_MOCK) {
     await delay(180);

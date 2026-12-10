@@ -2,6 +2,8 @@ import { supabasePublic } from '../lib/supabasePublicClient';
 import { INITIAL_MATCHES, INITIAL_SETTINGS, INITIAL_TEAMS } from '../data/mockData';
 import {
   buildCourtSnapshots,
+  buildCourtUpcoming,
+  buildQuarterFinalOverview,
   computeStandingsFromData,
   fetchMatchesWithJoin,
   normalizeSettings,
@@ -33,6 +35,7 @@ export async function getPublicScoreboard() {
     const teamMap = new Map(db.teams.map((t) => [String(t.id), t]));
     const enrichedMatches = db.matches.map((m) => ({
       ...m,
+      stage: m.stage || 'group',
       teamA: teamMap.get(String(m.teamAId)) || null,
       teamB: teamMap.get(String(m.teamBId)) || null,
       winner: m.winnerId ? teamMap.get(String(m.winnerId)) || null : null,
@@ -52,10 +55,13 @@ export async function getPublicScoreboard() {
       liveCount: liveMatches.length,
       completedCount: recentCompleted.length,
       totalMatches: enrichedMatches.length,
+      allMatches: enrichedMatches,
       courts: buildCourtSnapshots(enrichedMatches, db.settings.totalCourts),
+      courtUpcoming: buildCourtUpcoming(enrichedMatches, db.settings.totalCourts),
       upcomingMatches: upcomingMatches.slice(0, 6),
       recentCompleted: recentCompleted.slice(0, 6),
       leaderboard,
+      quarterFinals: buildQuarterFinalOverview(enrichedMatches, leaderboard),
     };
   }
 
@@ -85,10 +91,13 @@ export async function getPublicScoreboard() {
     liveCount: liveMatches.length,
     completedCount: recentCompleted.length,
     totalMatches: matches.length,
+    allMatches: matches,
     courts: buildCourtSnapshots(matches, settings.totalCourts),
+    courtUpcoming: buildCourtUpcoming(matches, settings.totalCourts),
     upcomingMatches: upcomingMatches.slice(0, 6),
     recentCompleted: recentCompleted.slice(0, 6),
     leaderboard,
+    quarterFinals: buildQuarterFinalOverview(matches, leaderboard),
   };
 }
 

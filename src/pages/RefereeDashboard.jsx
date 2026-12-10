@@ -7,6 +7,7 @@ import PageHeader from '../components/layout/PageHeader';
 import Card from '../components/common/Card';
 import Button from '../components/common/Button';
 import StatusBadge from '../components/common/StatusBadge';
+import QuarterFinalsSection from '../components/tournament/QuarterFinalsSection';
 import {
   EmptyState,
   ErrorState,
@@ -24,7 +25,11 @@ export default function RefereeDashboard() {
     if (!assignedCourtId) {
       throw new Error('No court is assigned to your account.');
     }
-    return tournamentService.getMatchesByCourt(assignedCourtId);
+    const [courtData, quarterFinals] = await Promise.all([
+      tournamentService.getMatchesByCourt(assignedCourtId),
+      tournamentService.getQuarterFinalOverview().catch(() => null),
+    ]);
+    return { ...courtData, quarterFinals };
   }, [assignedCourtId]);
 
   const {
@@ -247,6 +252,13 @@ export default function RefereeDashboard() {
               )}
             </section>
           </div>
+
+          {/* Quarter-Finals Section (All Referees) */}
+          <QuarterFinalsSection
+            quarterFinals={courtData?.quarterFinals}
+            assignedCourtId={assignedCourtId}
+            showWhenUnconfigured
+          />
         </div>
       )}
     </AppLayout>
