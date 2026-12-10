@@ -33,6 +33,7 @@ export default function AppLayout({ children, tournamentName = 'Badminton Showdo
         { to: '/admin/teams', label: 'Teams', icon: Users },
         { to: '/admin/referees', label: 'Referees', icon: ShieldCheck },
         { to: '/admin/leaderboard', label: 'Leaderboard', icon: Trophy },
+        { to: '/admin/knockouts', label: 'Knockouts', icon: Swords },
         { to: '/admin/settings', label: 'Settings', icon: Settings },
       ]
     : [
@@ -42,6 +43,7 @@ export default function AppLayout({ children, tournamentName = 'Badminton Showdo
           label: `Court ${user?.courtId || 1} Scoring`,
           icon: ClipboardEdit,
         },
+        { to: '/referee/knockouts', label: 'Knockouts (QF/SF/Final)', icon: Trophy },
       ];
 
   const handleConfirmLogout = () => {

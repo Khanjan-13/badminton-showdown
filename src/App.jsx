@@ -13,6 +13,7 @@ import Leaderboard from './pages/Leaderboard';
 import Settings from './pages/Settings';
 import RefereeDashboard from './pages/RefereeDashboard';
 import CourtScoring from './pages/CourtScoring';
+import Knockouts from './pages/Knockouts';
 
 export default function App() {
   return (
@@ -36,6 +37,7 @@ export default function App() {
               <Route path="/admin/teams" element={<Teams />} />
               <Route path="/admin/referees" element={<Referees />} />
               <Route path="/admin/leaderboard" element={<Leaderboard />} />
+              <Route path="/admin/knockouts" element={<Knockouts />} />
               <Route path="/admin/settings" element={<Settings />} />
             </Route>
 
@@ -47,6 +49,7 @@ export default function App() {
             >
               <Route path="/referee/dashboard" element={<RefereeDashboard />} />
               <Route path="/referee/court/:courtId" element={<CourtScoring />} />
+              <Route path="/referee/knockouts" element={<Knockouts />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />

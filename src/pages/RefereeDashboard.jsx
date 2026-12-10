@@ -70,6 +70,11 @@ export default function RefereeDashboard() {
               <RefreshCw className="h-3.5 w-3.5" />
               Refresh
             </Button>
+            <Link to="/referee/knockouts">
+              <Button variant="outline" size="sm">
+                Knockouts (QF / SF / Final)
+              </Button>
+            </Link>
             {currentMatch && (
               <Link to={`/referee/court/${assignedCourtId}?matchId=${currentMatch.id}`}>
                 <Button variant="primary" size="sm">
