@@ -18,11 +18,16 @@ export function normalizeUser(rawUser) {
   if (!rawUser || typeof rawUser !== 'object') return null;
   const role = String(rawUser.role || '').trim().toLowerCase();
   const courtId = parseCourtId(
-    rawUser.courtId ?? rawUser.court_id ?? rawUser.assignedCourt ?? rawUser.court
+    rawUser.courtId ??
+      rawUser.court_id ??
+      rawUser.assigned_court ??
+      rawUser.assignedCourt ??
+      rawUser.court
   );
 
   return {
     ...rawUser,
+    id: rawUser.id ?? rawUser.user_id ?? '',
     role,
     courtId,
   };

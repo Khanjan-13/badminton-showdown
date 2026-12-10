@@ -18,6 +18,213 @@ function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
 
+function parseCourtNumber(raw) {
+  if (raw === null || raw === undefined || raw === '') return 0;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  const match = String(raw).match(/\d+/);
+  return match ? Number(match[0]) : 0;
+}
+
+function parseBoolean(val, fallback = true) {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'string') {
+    const lower = val.trim().toLowerCase();
+    if (lower === 'true' || lower === 'yes' || lower === '1') return true;
+    if (lower === 'false' || lower === 'no' || lower === '0') return false;
+  }
+  if (typeof val === 'number') return val !== 0;
+  return fallback;
+}
+
+function normalizeStatus(status) {
+  const s = String(status || '').trim().toLowerCase();
+  if (s === 'live' || s === 'in_progress' || s === 'ongoing') return 'Live';
+  if (s === 'completed' || s === 'finished' || s === 'done') return 'Completed';
+  return 'Upcoming';
+}
+
+function normalizeTeamRef(rawTeam, fallbackName, fallbackPlayers) {
+  if (rawTeam && typeof rawTeam === 'object') {
+    const p1 = rawTeam.player1 ?? rawTeam.player_1 ?? '';
+    const p2 = rawTeam.player2 ?? rawTeam.player_2 ?? '';
+    return {
+      ...rawTeam,
+      id: rawTeam.id ?? rawTeam.team_id ?? rawTeam.teamId ?? null,
+      name: String(
+        rawTeam.name ?? rawTeam.team_name ?? rawTeam.teamName ?? fallbackName ?? 'TBD'
+      ),
+      player1: p1,
+      player2: p2,
+    };
+  }
+  if (typeof rawTeam === 'string' && rawTeam.trim()) {
+    return {
+      name: rawTeam.trim(),
+      players: fallbackPlayers || '',
+    };
+  }
+  if (fallbackName) {
+    return {
+      name: String(fallbackName),
+      players: fallbackPlayers || '',
+    };
+  }
+  return null;
+}
+
+function normalizeMatch(m) {
+  if (!m || typeof m !== 'object') return null;
+  const teamA = normalizeTeamRef(
+    m.teamA ?? m.team_a,
+    m.teamAName ?? m.team_a_name ?? m.team_a,
+    m.teamAPlayers ?? m.team_a_players
+  );
+  const teamB = normalizeTeamRef(
+    m.teamB ?? m.team_b,
+    m.teamBName ?? m.team_b_name ?? m.team_b,
+    m.teamBPlayers ?? m.team_b_players
+  );
+  const winner = normalizeTeamRef(
+    m.winner,
+    m.winnerName ?? m.winner_name,
+    ''
+  );
+
+  const teamAId = m.teamAId ?? m.team_a_id ?? teamA?.id ?? null;
+  const teamBId = m.teamBId ?? m.team_b_id ?? teamB?.id ?? null;
+  const winnerId = m.winnerId ?? m.winner_team_id ?? winner?.id ?? null;
+
+  return {
+    ...m,
+    id: String(m.id ?? m.matchId ?? m.match_id ?? ''),
+    round: Number(m.round ?? 1) || 1,
+    courtId: parseCourtNumber(m.courtId ?? m.court_id ?? m.court),
+    teamAId,
+    teamBId,
+    winnerId: winnerId === '' ? null : winnerId,
+    scoreA: Number(m.scoreA ?? m.score_a ?? 0) || 0,
+    scoreB: Number(m.scoreB ?? m.score_b ?? 0) || 0,
+    status: normalizeStatus(m.status),
+    teamA,
+    teamB,
+    winner,
+    lastUpdated:
+      m.lastUpdated ?? m.last_updated ?? m.updated_at ?? m.updatedAt ?? null,
+  };
+}
+
+function normalizeLeaderboardEntry(row, index) {
+  if (!row || typeof row !== 'object') return null;
+  const teamId = row.teamId ?? row.team_id ?? row.id ?? index + 1;
+  const teamName = String(
+    row.teamName ?? row.team_name ?? row.name ?? `Team ${teamId}`
+  );
+  const player1 = String(row.player1 ?? row.player_1 ?? '').trim();
+  const player2 = String(row.player2 ?? row.player_2 ?? '').trim();
+  const playersLabel =
+    row.playersLabel ||
+    [player1, player2].filter(Boolean).join(' & ') ||
+    '—';
+  const pointsScored = Number(row.pointsScored ?? row.points_scored ?? 0) || 0;
+  const pointsConceded =
+    Number(row.pointsConceded ?? row.points_conceded ?? 0) || 0;
+
+  return {
+    rank: Number(row.rank ?? index + 1),
+    teamId,
+    teamNumber: Number(row.teamNumber ?? row.team_number ?? parseCourtNumber(teamId)) || index + 1,
+    teamName,
+    player1,
+    player2,
+    playersLabel,
+    matchesPlayed: Number(row.matchesPlayed ?? row.matches_played ?? 0) || 0,
+    wins: Number(row.wins ?? 0) || 0,
+    losses: Number(row.losses ?? 0) || 0,
+    pointsScored,
+    pointsConceded,
+    pointDifference:
+      row.pointDifference !== undefined
+        ? Number(row.pointDifference) || 0
+        : row.point_difference !== undefined
+          ? Number(row.point_difference) || 0
+          : pointsScored - pointsConceded,
+  };
+}
+
+function normalizeTeam(rawTeam, index, leaderboardById) {
+  const id = rawTeam.id ?? rawTeam.team_id ?? rawTeam.teamId ?? index + 1;
+  const number =
+    Number(rawTeam.number ?? rawTeam.team_number ?? parseCourtNumber(id)) ||
+    index + 1;
+  const standing = leaderboardById.get(String(id));
+
+  return {
+    id,
+    number,
+    name: String(rawTeam.name ?? rawTeam.team_name ?? `Team ${number}`),
+    player1: String(rawTeam.player1 ?? rawTeam.player_1 ?? 'TBD'),
+    player2: String(rawTeam.player2 ?? rawTeam.player_2 ?? 'TBD'),
+    matchesPlayed:
+      Number(rawTeam.matchesPlayed ?? rawTeam.matches_played ?? standing?.matchesPlayed ?? 0) ||
+      0,
+    wins: Number(rawTeam.wins ?? standing?.wins ?? 0) || 0,
+    losses: Number(rawTeam.losses ?? standing?.losses ?? 0) || 0,
+  };
+}
+
+function normalizeReferee(rawRef, index) {
+  return {
+    id: String(rawRef.id ?? rawRef.referee_id ?? `REF-${index + 1}`),
+    name: String(
+      rawRef.name ?? rawRef.display_name ?? rawRef.referee_name ?? 'Referee'
+    ),
+    email: String(rawRef.email ?? ''),
+    courtId: parseCourtNumber(
+      rawRef.courtId ?? rawRef.assigned_court ?? rawRef.court
+    ),
+    role: String(rawRef.role ?? 'Court Referee'),
+    active: parseBoolean(rawRef.active, true),
+  };
+}
+
+function normalizeSettings(raw = {}) {
+  return {
+    tournamentName: String(
+      raw.tournamentName ?? raw.tournament_name ?? INITIAL_SETTINGS.tournamentName
+    ),
+    subtitle: String(
+      raw.subtitle ?? raw.tournament_subtitle ?? INITIAL_SETTINGS.subtitle
+    ),
+    venue: String(raw.venue ?? INITIAL_SETTINGS.venue),
+    totalCourts:
+      Number(raw.totalCourts ?? raw.total_courts ?? INITIAL_SETTINGS.totalCourts) ||
+      3,
+    totalRounds:
+      Number(raw.totalRounds ?? raw.total_rounds ?? INITIAL_SETTINGS.totalRounds) ||
+      5,
+    scoringRuleLabel: String(
+      raw.scoringRuleLabel ??
+        raw.scoring_rule_label ??
+        INITIAL_SETTINGS.scoringRuleLabel
+    ),
+    scoringRuleNote: String(
+      raw.scoringRuleNote ??
+        raw.scoring_rule_note ??
+        INITIAL_SETTINGS.scoringRuleNote
+    ),
+    allowScoreCorrection: parseBoolean(
+      raw.allowScoreCorrection ?? raw.allow_score_correction,
+      true
+    ),
+    publicRefreshIntervalSec:
+      Number(
+        raw.publicRefreshIntervalSec ??
+          raw.public_refresh_interval_sec ??
+          INITIAL_SETTINGS.publicRefreshIntervalSec
+      ) || 5,
+  };
+}
+
 function loadMockDb() {
   try {
     const raw = sessionStorage.getItem(MOCK_STORE_KEY);
@@ -47,68 +254,6 @@ function saveMockDb(db) {
   } catch {
     // Ignore storage quota errors
   }
-}
-
-function normalizeStatus(status) {
-  const s = String(status || '').trim().toLowerCase();
-  if (s === 'live' || s === 'in_progress' || s === 'ongoing') return 'Live';
-  if (s === 'completed' || s === 'finished' || s === 'done') return 'Completed';
-  return 'Upcoming';
-}
-
-function normalizeTeamRef(rawTeam, fallbackName, fallbackPlayers) {
-  if (rawTeam && typeof rawTeam === 'object') {
-    return {
-      ...rawTeam,
-      name: String(rawTeam.name ?? rawTeam.teamName ?? fallbackName ?? 'TBD'),
-    };
-  }
-  if (typeof rawTeam === 'string' && rawTeam.trim()) {
-    return {
-      name: rawTeam.trim(),
-      players: fallbackPlayers || '',
-    };
-  }
-  if (fallbackName) {
-    return {
-      name: String(fallbackName),
-      players: fallbackPlayers || '',
-    };
-  }
-  return null;
-}
-
-function normalizeMatch(m) {
-  if (!m || typeof m !== 'object') return null;
-  const teamA = normalizeTeamRef(
-    m.teamA,
-    m.teamAName ?? m.team_a_name ?? m.team_a,
-    m.teamAPlayers ?? m.team_a_players
-  );
-  const teamB = normalizeTeamRef(
-    m.teamB,
-    m.teamBName ?? m.team_b_name ?? m.team_b,
-    m.teamBPlayers ?? m.team_b_players
-  );
-  const winner = normalizeTeamRef(
-    m.winner,
-    m.winnerName ?? m.winner_name,
-    ''
-  );
-
-  return {
-    ...m,
-    id: String(m.id ?? m.matchId ?? m.match_id ?? ''),
-    round: Number(m.round ?? 1) || 1,
-    courtId: Number(m.courtId ?? m.court_id ?? m.court ?? 0) || 0,
-    scoreA: Number(m.scoreA ?? m.score_a ?? 0) || 0,
-    scoreB: Number(m.scoreB ?? m.score_b ?? 0) || 0,
-    status: normalizeStatus(m.status),
-    teamA,
-    teamB,
-    winner,
-    lastUpdated: m.lastUpdated ?? m.last_updated ?? m.updatedAt ?? null,
-  };
 }
 
 function enrichMatch(match, teamMap) {
@@ -195,7 +340,7 @@ function computeMockTeamStandings(db) {
   return { teamsWithStats, leaderboard };
 }
 
-function buildCourtSnapshots(enrichedMatches, totalCourts) {
+function buildCourtSnapshots(enrichedMatches, totalCourts = 3) {
   const courts = [];
   for (let courtId = 1; courtId <= totalCourts; courtId += 1) {
     const courtMatches = enrichedMatches.filter((m) => m.courtId === courtId);
@@ -204,7 +349,8 @@ function buildCourtSnapshots(enrichedMatches, totalCourts) {
     const lastCompleted =
       [...courtMatches]
         .filter((m) => m.status === 'Completed')
-        .sort((a, b) => new Date(b.lastUpdated) - new Date(a.lastUpdated))[0] || null;
+        .sort((a, b) => new Date(b.lastUpdated || 0) - new Date(a.lastUpdated || 0))[0] ||
+      null;
 
     courts.push({
       courtId,
@@ -226,8 +372,21 @@ export async function getTeams() {
     return teamsWithStats;
   }
 
-  const data = await callApi('getTeams');
-  return data?.teams ?? data;
+  const [teamsRes, leaderboard] = await Promise.all([
+    callApi('getTeams'),
+    getLeaderboard().catch(() => []),
+  ]);
+
+  const rawTeams = Array.isArray(teamsRes)
+    ? teamsRes
+    : Array.isArray(teamsRes?.teams)
+      ? teamsRes.teams
+      : [];
+  const leaderboardById = new Map(
+    leaderboard.map((entry) => [String(entry.teamId), entry])
+  );
+
+  return rawTeams.map((t, idx) => normalizeTeam(t, idx, leaderboardById));
 }
 
 export async function getMatches(filters = {}) {
@@ -250,12 +409,23 @@ export async function getMatches(filters = {}) {
   }
 
   const data = await callApi('getMatches', filters);
-  const list = Array.isArray(data)
+  const rawList = Array.isArray(data)
     ? data
     : Array.isArray(data?.matches)
       ? data.matches
       : [];
-  return list.map(normalizeMatch).filter(Boolean);
+  let list = rawList.map(normalizeMatch).filter(Boolean);
+
+  if (filters.status && filters.status !== 'All') {
+    list = list.filter((m) => m.status === filters.status);
+  }
+  if (filters.courtId && filters.courtId !== 'All') {
+    list = list.filter((m) => m.courtId === Number(filters.courtId));
+  }
+  if (filters.round && filters.round !== 'All') {
+    list = list.filter((m) => m.round === Number(filters.round));
+  }
+  return list;
 }
 
 export async function getMatchById(matchId) {
@@ -268,12 +438,14 @@ export async function getMatchById(matchId) {
     return enrichMatch(found, teamMap);
   }
 
-  const data = await callApi('getMatchById', { matchId });
-  return normalizeMatch(data?.match ?? data);
+  const allMatches = await getMatches();
+  const found = allMatches.find((m) => m.id === String(matchId));
+  if (!found) throw new Error(`Match ${matchId} not found.`);
+  return found;
 }
 
 export async function getMatchesByCourt(courtId) {
-  const numericCourtId = Number(courtId);
+  const numericCourtId = parseCourtNumber(courtId);
   if (USE_MOCK) {
     await delay(180);
     const session = getStoredSession();
@@ -300,7 +472,8 @@ export async function getMatchesByCourt(courtId) {
     };
   }
 
-  const data = await callApi('getMatchesByCourt', { courtId: numericCourtId });
+  // Code.js expects `params.court`
+  const data = await callApi('getMatchesByCourt', { court: numericCourtId });
   const rawMatches = Array.isArray(data)
     ? data
     : Array.isArray(data?.matches)
@@ -309,7 +482,7 @@ export async function getMatchesByCourt(courtId) {
         ? data.data
         : [];
   return {
-    courtId: Number(data?.courtId) || numericCourtId,
+    courtId: Number(data?.courtId ?? data?.court) || numericCourtId,
     matches: rawMatches.map(normalizeMatch).filter(Boolean),
     referees: Array.isArray(data?.referees) ? data.referees : [],
   };
@@ -323,7 +496,7 @@ export async function getSettings() {
   }
 
   const data = await callApi('getSettings');
-  return data?.settings ?? data;
+  return normalizeSettings(data?.settings ?? data ?? {});
 }
 
 export async function updateSettings(payload) {
@@ -343,7 +516,7 @@ export async function updateSettings(payload) {
   }
 
   const data = await callApi('updateSettings', payload);
-  return data?.settings ?? data;
+  return normalizeSettings(data?.settings ?? data ?? payload);
 }
 
 export async function getDashboard() {
@@ -378,29 +551,58 @@ export async function getDashboard() {
     };
   }
 
-  const data = await callApi('getDashboard');
+  const [dashData, leaderboard, settings] = await Promise.all([
+    callApi('getDashboard'),
+    getLeaderboard().catch(() => []),
+    getSettings().catch(() => normalizeSettings({})),
+  ]);
+
+  const rawCourtMatches = Array.isArray(dashData?.courts)
+    ? dashData.courts.flatMap((c) =>
+        Array.isArray(c.matches)
+          ? c.matches.map(normalizeMatch).filter(Boolean)
+          : c.currentMatch
+            ? [normalizeMatch(c.currentMatch)].filter(Boolean)
+            : []
+      )
+    : [];
+
+  const totalCourts =
+    Number(dashData?.summary?.totalCourts ?? settings.totalCourts) || 3;
+  const courts = buildCourtSnapshots(rawCourtMatches, totalCourts);
+
+  const completedMatches = rawCourtMatches.filter((m) => m.status === 'Completed');
+  const recentResults = [...completedMatches]
+    .sort((a, b) => new Date(b.lastUpdated || 0) - new Date(a.lastUpdated || 0))
+    .slice(0, 5);
+
   return {
-    settings: data?.settings || {},
-    summary: data?.summary || {
-      totalTeams: 0,
-      totalMatches: 0,
-      completedMatches: 0,
-      liveMatches: 0,
-      upcomingMatches: 0,
-      totalCourts: 3,
+    settings,
+    summary: {
+      totalTeams: Number(dashData?.summary?.totalTeams ?? dashData?.total_teams ?? 0),
+      totalMatches: Number(
+        dashData?.summary?.totalMatches ?? dashData?.total_matches ?? rawCourtMatches.length
+      ),
+      completedMatches: Number(
+        dashData?.summary?.completedMatches ??
+          dashData?.completed_matches ??
+          completedMatches.length
+      ),
+      liveMatches: Number(
+        dashData?.summary?.liveMatches ??
+          dashData?.live_matches ??
+          rawCourtMatches.filter((m) => m.status === 'Live').length
+      ),
+      upcomingMatches: Number(
+        dashData?.summary?.upcomingMatches ??
+          dashData?.upcoming_matches ??
+          rawCourtMatches.filter((m) => m.status === 'Upcoming').length
+      ),
+      totalCourts,
     },
-    courts: Array.isArray(data?.courts)
-      ? data.courts.map((c) => ({
-          ...c,
-          currentMatch: c.currentMatch ? normalizeMatch(c.currentMatch) : null,
-        }))
-      : [],
-    recentResults: Array.isArray(data?.recentResults)
-      ? data.recentResults.map(normalizeMatch).filter(Boolean)
-      : [],
-    leaderboardPreview: Array.isArray(data?.leaderboardPreview)
-      ? data.leaderboardPreview
-      : [],
+    courts,
+    recentResults,
+    leaderboardPreview: leaderboard.slice(0, 5),
   };
 }
 
@@ -470,7 +672,10 @@ export async function updateScore(matchId, { scoreA, scoreB }) {
     scoreA: parsedA,
     scoreB: parsedB,
   });
-  return normalizeMatch(data?.match ?? data);
+  return normalizeMatch({
+    ...(data?.match ?? data),
+    lastUpdated: new Date().toISOString(),
+  });
 }
 
 export async function completeMatch(matchId, payload = {}) {
@@ -526,11 +731,22 @@ export async function completeMatch(matchId, payload = {}) {
     return enrichMatch(db.matches[index], teamMap);
   }
 
-  const data = await callApi('completeMatch', {
-    matchId,
-    ...payload,
+  // Ensure the sheet holds the latest scores before Code.js completeMatch evaluates them
+  if (payload.scoreA !== undefined && payload.scoreB !== undefined) {
+    await updateScore(matchId, {
+      scoreA: payload.scoreA,
+      scoreB: payload.scoreB,
+    });
+  }
+
+  const data = await callApi('completeMatch', { matchId });
+  return normalizeMatch({
+    ...(data?.match ?? data),
+    scoreA: payload.scoreA,
+    scoreB: payload.scoreB,
+    status: 'Completed',
+    lastUpdated: new Date().toISOString(),
   });
-  return normalizeMatch(data?.match ?? data);
 }
 
 export async function getLeaderboard() {
@@ -542,11 +758,12 @@ export async function getLeaderboard() {
   }
 
   const data = await callApi('getLeaderboard');
-  return Array.isArray(data)
+  const rawList = Array.isArray(data)
     ? data
     : Array.isArray(data?.leaderboard)
       ? data.leaderboard
       : [];
+  return rawList.map(normalizeLeaderboardEntry).filter(Boolean);
 }
 
 export async function getReferees() {
@@ -557,11 +774,12 @@ export async function getReferees() {
   }
 
   const data = await callApi('getReferees');
-  return Array.isArray(data)
+  const rawList = Array.isArray(data)
     ? data
     : Array.isArray(data?.referees)
       ? data.referees
       : [];
+  return rawList.map(normalizeReferee);
 }
 
 export async function getPublicScoreboard() {
@@ -594,21 +812,37 @@ export async function getPublicScoreboard() {
   }
 
   const data = await callApi('getPublicScoreboard', {}, { skipAuth: true });
+  const settings = normalizeSettings(data?.settings ?? {});
+  const matches = Array.isArray(data?.matches)
+    ? data.matches.map(normalizeMatch).filter(Boolean)
+    : [];
+  const leaderboard = Array.isArray(data?.leaderboard)
+    ? data.leaderboard.map(normalizeLeaderboardEntry).filter(Boolean)
+    : [];
+
+  const liveMatches = matches.filter((m) => m.status === 'Live');
+  const upcomingMatches = matches.filter((m) => m.status === 'Upcoming');
+  const recentCompleted = [...matches]
+    .filter((m) => m.status === 'Completed')
+    .sort((a, b) => new Date(b.lastUpdated || 0) - new Date(a.lastUpdated || 0));
+
   return {
-    ...data,
+    tournamentName: data?.tournamentName ?? settings.tournamentName,
+    subtitle: data?.subtitle ?? settings.subtitle,
+    venue: data?.venue ?? settings.venue,
+    lastSyncedAt: new Date().toISOString(),
+    liveCount: data?.liveCount ?? liveMatches.length,
+    completedCount: data?.completedCount ?? recentCompleted.length,
+    totalMatches: data?.totalMatches ?? matches.length,
     courts: Array.isArray(data?.courts)
-      ? data.courts.map((c) => ({
-          ...c,
-          currentMatch: c.currentMatch ? normalizeMatch(c.currentMatch) : null,
-          nextMatch: c.nextMatch ? normalizeMatch(c.nextMatch) : null,
-        }))
-      : [],
+      ? data.courts
+      : buildCourtSnapshots(matches, settings.totalCourts),
     upcomingMatches: Array.isArray(data?.upcomingMatches)
       ? data.upcomingMatches.map(normalizeMatch).filter(Boolean)
-      : [],
+      : upcomingMatches.slice(0, 6),
     recentCompleted: Array.isArray(data?.recentCompleted)
       ? data.recentCompleted.map(normalizeMatch).filter(Boolean)
-      : [],
-    leaderboard: Array.isArray(data?.leaderboard) ? data.leaderboard : [],
+      : recentCompleted.slice(0, 6),
+    leaderboard,
   };
 }

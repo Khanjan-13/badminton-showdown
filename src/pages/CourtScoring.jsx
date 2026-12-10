@@ -275,9 +275,27 @@ export default function CourtScoring() {
       prev
         ? {
             ...prev,
-            matches: prev.matches.map((m) =>
-              m.id === updated.id ? updated : m
-            ),
+            matches: prev.matches.map((m) => {
+              if (m.id !== updated.id) return m;
+              const winnerId = updated.winnerId ?? m.winnerId;
+              const resolvedWinner =
+                updated.winner ||
+                (winnerId && String(winnerId) === String(m.teamAId)
+                  ? m.teamA
+                  : winnerId && String(winnerId) === String(m.teamBId)
+                    ? m.teamB
+                    : m.winner);
+              return {
+                ...m,
+                ...updated,
+                round: updated.round || m.round,
+                courtId: updated.courtId || m.courtId,
+                teamA: updated.teamA || m.teamA,
+                teamB: updated.teamB || m.teamB,
+                winnerId,
+                winner: resolvedWinner,
+              };
+            }),
           }
         : prev
     );
