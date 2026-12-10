@@ -1,25 +1,45 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Clock, Radio, RefreshCw } from 'lucide-react';
+import {
+  ArrowRight,
+  BarChart3,
+  CheckCircle2,
+  Clock,
+  Download,
+  Radio,
+  RefreshCw,
+  RotateCcw,
+} from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import AppLayout from '../components/layout/AppLayout';
 import PageHeader from '../components/layout/PageHeader';
 import Card from '../components/common/Card';
 import Button from '../components/common/Button';
 import StatusBadge from '../components/common/StatusBadge';
+import ConfirmDialog from '../components/common/ConfirmDialog';
 import QuarterFinalsSection from '../components/tournament/QuarterFinalsSection';
 import {
   EmptyState,
   ErrorState,
+  InlineAlert,
   LoadingState,
 } from '../components/common/StateMessage';
 import { useAsyncData } from '../hooks/useAsyncData';
 import * as tournamentService from '../services/tournamentService';
+import * as analyticsService from '../services/analyticsService';
+import { canManageKnockoutDraws } from '../services/knockoutHelpers';
 import { formatPlayers, formatTimestamp } from '../utils/formatters';
 
 export default function RefereeDashboard() {
   const { user } = useAuth();
   const assignedCourtId = user?.courtId;
+  const isKhanjan = canManageKnockoutDraws(user);
+
+  const [exporting, setExporting] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const fetcher = useCallback(async () => {
     if (!assignedCourtId) {
@@ -54,6 +74,40 @@ export default function RefereeDashboard() {
     };
   }, [courtData]);
 
+  const handleExportCsv = async () => {
+    setExporting(true);
+    setActionError('');
+    setFeedback('');
+    try {
+      const analytics = await analyticsService.getMatchAnalytics();
+      analyticsService.downloadMatchesCsv(analytics.matches);
+      setFeedback(`Downloaded match-wise CSV (${analytics.matches.length} matches).`);
+    } catch (err) {
+      setActionError(err.message || 'Unable to export CSV.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleConfirmResetAll = async () => {
+    setResetting(true);
+    setActionError('');
+    setFeedback('');
+    try {
+      await analyticsService.resetAllTournamentData();
+      setResetDialogOpen(false);
+      setFeedback(
+        'All tournament data reset to 0–0 Upcoming matches and knockout stages cleared.'
+      );
+      await refresh();
+    } catch (err) {
+      setActionError(err.message || 'Unable to reset tournament data.');
+      setResetDialogOpen(false);
+    } finally {
+      setResetting(false);
+    }
+  };
+
   return (
     <AppLayout>
       <PageHeader
@@ -85,6 +139,14 @@ export default function RefereeDashboard() {
                 Final
               </Button>
             </Link>
+            {isKhanjan && (
+              <Link to="/referee/analytics">
+                <Button variant="outline" size="sm">
+                  <BarChart3 className="h-3.5 w-3.5" />
+                  Analytics
+                </Button>
+              </Link>
+            )}
             {currentMatch && (
               <Link to={`/referee/court/${assignedCourtId}?matchId=${currentMatch.id}`}>
                 <Button variant="primary" size="sm">
@@ -96,6 +158,67 @@ export default function RefereeDashboard() {
           </>
         }
       />
+
+      {actionError && (
+        <div className="mb-4">
+          <InlineAlert
+            type="error"
+            message={actionError}
+            onDismiss={() => setActionError('')}
+          />
+        </div>
+      )}
+      {feedback && (
+        <div className="mb-4">
+          <InlineAlert
+            type="success"
+            message={feedback}
+            onDismiss={() => setFeedback('')}
+          />
+        </div>
+      )}
+
+      {isKhanjan && (
+        <Card padding="p-4" className="mb-6 border-blue-200/80 bg-blue-50/25">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="text-sm font-semibold text-[#1D1D1F]">
+                Referee 1 Controls (Khanjan)
+              </div>
+              <p className="text-xs text-[#6E6E73]">
+                View match-wise analytics, export all scores as CSV, or reset the entire tournament for a fresh start.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link to="/referee/analytics">
+                <Button variant="outline" size="sm">
+                  <BarChart3 className="h-3.5 w-3.5" />
+                  Analytics Dashboard
+                </Button>
+              </Link>
+              <Button
+                variant="outline"
+                size="sm"
+                loading={exporting}
+                onClick={() => void handleExportCsv()}
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Match CSV
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={resetting}
+                onClick={() => setResetDialogOpen(true)}
+                className="border-red-200 text-red-700 hover:bg-red-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset All Data
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
 
       {loading ? (
         <LoadingState message={`Loading Court ${assignedCourtId} matches...`} />
@@ -227,7 +350,7 @@ export default function RefereeDashboard() {
               {completedMatches.length === 0 ? (
                 <EmptyState
                   title="No completed matches yet"
-                  description="Finished matches on this court will be listed here as read-only records."
+                  description="Finished matches on this court will be listed here."
                 />
               ) : (
                 <Card padding="p-0" className="divide-y divide-neutral-100 overflow-hidden">
@@ -258,7 +381,7 @@ export default function RefereeDashboard() {
                           to={`/referee/court/${assignedCourtId}?matchId=${match.id}`}
                           className="text-xs font-medium text-[#2563EB] hover:underline"
                         >
-                          View
+                          Edit / View
                         </Link>
                       </div>
                     </div>
@@ -268,7 +391,7 @@ export default function RefereeDashboard() {
             </section>
           </div>
 
-          {/* Quarter-Finals Section (All Referees) */}
+          {/* Quarter-Finals Section */}
           <QuarterFinalsSection
             quarterFinals={courtData?.quarterFinals}
             assignedCourtId={assignedCourtId}
@@ -276,6 +399,17 @@ export default function RefereeDashboard() {
           />
         </div>
       )}
+
+      <ConfirmDialog
+        open={resetDialogOpen}
+        title="Reset All Tournament Data?"
+        description="This will reset ALL Group Stage matches back to 0 – 0 (Upcoming) and clear all Quarter-Final, Semi-Final, and Final draws so you can start fresh like a new tournament. This action cannot be undone."
+        confirmLabel="Reset Everything"
+        variant="danger"
+        loading={resetting}
+        onConfirm={() => void handleConfirmResetAll()}
+        onCancel={() => setResetDialogOpen(false)}
+      />
     </AppLayout>
   );
 }

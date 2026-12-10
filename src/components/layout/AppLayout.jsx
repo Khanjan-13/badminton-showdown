@@ -13,8 +13,10 @@ import {
   Radio,
   ClipboardEdit,
   ExternalLink,
+  BarChart3,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
+import { canManageKnockoutDraws } from '../../services/knockoutHelpers';
 import BrandLogo from '../common/BrandLogo';
 import ConfirmDialog from '../common/ConfirmDialog';
 
@@ -25,6 +27,7 @@ export default function AppLayout({ children, tournamentName = 'Badminton Showdo
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   const isAdmin = user?.role === 'admin';
+  const canViewAnalytics = canManageKnockoutDraws(user);
 
   const navItems = isAdmin
     ? [
@@ -36,6 +39,7 @@ export default function AppLayout({ children, tournamentName = 'Badminton Showdo
         { to: '/admin/quarter-finals', label: 'Quarter-Finals', icon: Swords },
         { to: '/admin/semi-finals', label: 'Semi-Finals', icon: Swords },
         { to: '/admin/finals', label: 'Final', icon: Trophy },
+        { to: '/admin/analytics', label: 'Match Analytics', icon: BarChart3 },
         { to: '/admin/settings', label: 'Settings', icon: Settings },
       ]
     : [
@@ -48,6 +52,9 @@ export default function AppLayout({ children, tournamentName = 'Badminton Showdo
         { to: '/referee/quarter-finals', label: 'Quarter-Finals', icon: Swords },
         { to: '/referee/semi-finals', label: 'Semi-Finals', icon: Swords },
         { to: '/referee/finals', label: 'Final', icon: Trophy },
+        ...(canViewAnalytics
+          ? [{ to: '/referee/analytics', label: 'Match Analytics', icon: BarChart3 }]
+          : []),
       ];
 
   const handleConfirmLogout = () => {
