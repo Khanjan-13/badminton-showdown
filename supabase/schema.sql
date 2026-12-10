@@ -170,6 +170,20 @@ create policy "settings_admin_write" on public.settings
   using (public.current_user_role() = 'admin')
   with check (public.current_user_role() = 'admin');
 
+drop policy if exists "settings_knockout_referee_write" on public.settings;
+create policy "settings_knockout_referee_write" on public.settings
+  for all to authenticated
+  using (
+    key = 'knockout_state_json'
+    and public.current_user_role() = 'referee'
+    and public.current_user_court() in (1, 2)
+  )
+  with check (
+    key = 'knockout_state_json'
+    and public.current_user_role() = 'referee'
+    and public.current_user_court() in (1, 2)
+  );
+
 -- Matches updatable by Admin (any match) or Referee (assigned court, non-completed)
 drop policy if exists "matches_admin_update" on public.matches;
 create policy "matches_admin_update" on public.matches

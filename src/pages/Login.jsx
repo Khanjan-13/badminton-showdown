@@ -10,7 +10,7 @@ const USE_MOCK = import.meta.env.VITE_USE_MOCK_DATA === 'true';
 
 const DEMO_ACCOUNTS = [
   { role: 'admin', label: 'Admin', email: 'admin@showdown.app', password: 'password123' },
-  { role: 'referee', label: 'Court 1 Ref', email: 'jaydev@showdown.app', password: 'password123' },
+  { role: 'referee', label: 'Court 1 Ref (Khanjan)', email: 'khanjan@showdown.app', password: 'password123' },
   { role: 'referee', label: 'Court 2 Ref', email: 'abhishek@showdown.app', password: 'password123' },
   { role: 'referee', label: 'Court 3 Ref', email: 'vraj@showdown.app', password: 'password123' },
 ];

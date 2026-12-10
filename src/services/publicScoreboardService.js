@@ -6,6 +6,7 @@ import {
   buildQuarterFinalOverview,
   computeStandingsFromData,
   fetchMatchesWithJoin,
+  normalizeMatch,
   normalizeSettings,
 } from './normalizers';
 import { getLeaderboard } from './leaderboardService';
@@ -33,13 +34,15 @@ export async function getPublicScoreboard() {
     }
 
     const teamMap = new Map(db.teams.map((t) => [String(t.id), t]));
-    const enrichedMatches = db.matches.map((m) => ({
-      ...m,
-      stage: m.stage || 'group',
-      teamA: teamMap.get(String(m.teamAId)) || null,
-      teamB: teamMap.get(String(m.teamBId)) || null,
-      winner: m.winnerId ? teamMap.get(String(m.winnerId)) || null : null,
-    }));
+    const enrichedMatches = db.matches
+      .filter((m) => !m.stage || m.stage === 'group' || m.is_started)
+      .map((m) => ({
+        ...m,
+        stage: m.stage || 'group',
+        teamA: teamMap.get(String(m.teamAId)) || null,
+        teamB: teamMap.get(String(m.teamBId)) || null,
+        winner: m.winnerId ? teamMap.get(String(m.winnerId)) || null : null,
+      }));
     const { leaderboard } = computeStandingsFromData(db.teams, db.matches);
     const liveMatches = enrichedMatches.filter((m) => m.status === 'Live');
     const upcomingMatches = enrichedMatches.filter((m) => m.status === 'Upcoming');
@@ -65,11 +68,57 @@ export async function getPublicScoreboard() {
     };
   }
 
-  const [matches, leaderboard, settingsRes] = await Promise.all([
-    fetchMatchesWithJoin(supabasePublic),
-    getLeaderboard(supabasePublic),
-    supabasePublic.from('settings').select('*'),
-  ]);
+  const [groupMatches, teamsRes, leaderboard, settingsRes, qfRes, sfRes, finalRes] =
+    await Promise.all([
+      fetchMatchesWithJoin(supabasePublic),
+      supabasePublic.from('teams').select('*').order('team_number'),
+      getLeaderboard(supabasePublic),
+      supabasePublic.from('settings').select('*'),
+      supabasePublic
+        .from('quarter_final_matches')
+        .select('*')
+        .eq('is_started', true)
+        .order('court')
+        .order('id'),
+      supabasePublic
+        .from('semi_final_matches')
+        .select('*')
+        .eq('is_started', true)
+        .order('court')
+        .order('id'),
+      supabasePublic
+        .from('final_matches')
+        .select('*')
+        .eq('is_started', true)
+        .order('id'),
+    ]);
+
+  const teamMap = new Map(
+    (teamsRes.data || []).map((t) => [String(t.id ?? t.team_id), t])
+  );
+
+  const mapKnockout = (rows, stage, round) =>
+    (rows || [])
+      .map((row) =>
+        normalizeMatch({
+          ...row,
+          match_code: row.id,
+          round,
+          stage,
+          team_a: teamMap.get(String(row.team_a_id)) || null,
+          team_b: teamMap.get(String(row.team_b_id)) || null,
+          winner: row.winner_team_id
+            ? teamMap.get(String(row.winner_team_id)) || null
+            : null,
+        })
+      )
+      .filter(Boolean);
+
+  const qfMatches = qfRes.error ? [] : mapKnockout(qfRes.data, 'quarter_final', 6);
+  const sfMatches = sfRes.error ? [] : mapKnockout(sfRes.data, 'semi_final', 7);
+  const finalMatches = finalRes.error ? [] : mapKnockout(finalRes.data, 'final', 8);
+
+  const matches = [...groupMatches, ...qfMatches, ...sfMatches, ...finalMatches];
 
   const settingsMap = {};
   (settingsRes.data || []).forEach((row) => {
@@ -110,11 +159,22 @@ export function subscribeToScoreboard(onUpdate) {
     .channel('public-tournament-scoreboard')
     .on(
       'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'matches',
-      },
+      { event: '*', schema: 'public', table: 'matches' },
+      () => onUpdate()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'quarter_final_matches' },
+      () => onUpdate()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'semi_final_matches' },
+      () => onUpdate()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'final_matches' },
       () => onUpdate()
     )
     .subscribe();

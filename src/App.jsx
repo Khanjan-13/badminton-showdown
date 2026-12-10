@@ -13,7 +13,9 @@ import Leaderboard from './pages/Leaderboard';
 import Settings from './pages/Settings';
 import RefereeDashboard from './pages/RefereeDashboard';
 import CourtScoring from './pages/CourtScoring';
-import Knockouts from './pages/Knockouts';
+import QuarterFinals from './pages/QuarterFinals';
+import SemiFinals from './pages/SemiFinals';
+import Finals from './pages/Finals';
 
 export default function App() {
   return (
@@ -37,7 +39,10 @@ export default function App() {
               <Route path="/admin/teams" element={<Teams />} />
               <Route path="/admin/referees" element={<Referees />} />
               <Route path="/admin/leaderboard" element={<Leaderboard />} />
-              <Route path="/admin/knockouts" element={<Knockouts />} />
+              <Route path="/admin/quarter-finals" element={<QuarterFinals />} />
+              <Route path="/admin/semi-finals" element={<SemiFinals />} />
+              <Route path="/admin/finals" element={<Finals />} />
+              <Route path="/admin/knockouts" element={<Navigate to="/admin/quarter-finals" replace />} />
               <Route path="/admin/settings" element={<Settings />} />
             </Route>
 
@@ -49,7 +54,10 @@ export default function App() {
             >
               <Route path="/referee/dashboard" element={<RefereeDashboard />} />
               <Route path="/referee/court/:courtId" element={<CourtScoring />} />
-              <Route path="/referee/knockouts" element={<Knockouts />} />
+              <Route path="/referee/quarter-finals" element={<QuarterFinals />} />
+              <Route path="/referee/semi-finals" element={<SemiFinals />} />
+              <Route path="/referee/finals" element={<Finals />} />
+              <Route path="/referee/knockouts" element={<Navigate to="/referee/quarter-finals" replace />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />

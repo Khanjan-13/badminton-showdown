@@ -70,9 +70,19 @@ export default function RefereeDashboard() {
               <RefreshCw className="h-3.5 w-3.5" />
               Refresh
             </Button>
-            <Link to="/referee/knockouts">
+            <Link to="/referee/quarter-finals">
               <Button variant="outline" size="sm">
-                Knockouts (QF / SF / Final)
+                Quarter-Finals
+              </Button>
+            </Link>
+            <Link to="/referee/semi-finals">
+              <Button variant="outline" size="sm">
+                Semi-Finals
+              </Button>
+            </Link>
+            <Link to="/referee/finals">
+              <Button variant="outline" size="sm">
+                Final
               </Button>
             </Link>
             {currentMatch && (

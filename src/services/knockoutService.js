@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabaseClient';
+import { supabasePublic } from '../lib/supabasePublicClient';
 import { getStoredSession } from './authService';
 import { getLeaderboard } from './leaderboardService';
 import {
@@ -10,7 +11,24 @@ import { completeMatch, updateScore } from './tournamentService';
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK_DATA === 'true';
 const MOCK_STORE_KEY = 'shuttleos_mock_db_v1';
-const LOCAL_KNOCKOUT_KEY = 'shuttleos_local_knockouts_v1';
+
+const TABLE_BY_STAGE = {
+  quarter_final: 'quarter_final_matches',
+  semi_final: 'semi_final_matches',
+  final: 'final_matches',
+};
+
+export function canManageKnockoutDraws(user) {
+  if (!user) return false;
+  const role = String(user.role || '').trim().toLowerCase();
+  if (role === 'admin') return true;
+  if (role !== 'referee') return false;
+
+  const email = String(user.email || '').toLowerCase();
+  const name = String(user.name || '').toLowerCase();
+  if (email.includes('khanjan') || name.includes('khanjan')) return true;
+  return Number(user.courtId) === 1;
+}
 
 function shuffleArray(items) {
   const arr = [...items];
@@ -38,23 +56,26 @@ function saveMockDb(db) {
   }
 }
 
-function loadLocalKnockouts() {
-  try {
-    const raw = localStorage.getItem(LOCAL_KNOCKOUT_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
+function enrichKnockoutRows(rows, teamMap, stage, defaultRound) {
+  return (rows || [])
+    .map((row) => {
+      const teamA = teamMap.get(String(row.team_a_id)) || null;
+      const teamB = teamMap.get(String(row.team_b_id)) || null;
+      const winner = row.winner_team_id
+        ? teamMap.get(String(row.winner_team_id)) || null
+        : null;
 
-function saveLocalKnockouts(matches) {
-  try {
-    localStorage.setItem(LOCAL_KNOCKOUT_KEY, JSON.stringify(matches));
-  } catch {
-    // Ignore storage errors
-  }
+      return normalizeMatch({
+        ...row,
+        match_code: row.id,
+        round: defaultRound,
+        stage,
+        team_a: teamA,
+        team_b: teamB,
+        winner,
+      });
+    })
+    .filter(Boolean);
 }
 
 function toTeamRef(team) {
@@ -68,14 +89,7 @@ function toTeamRef(team) {
   };
 }
 
-function makeKnockoutMatch({
-  id,
-  round,
-  courtId,
-  stage,
-  teamA,
-  teamB,
-}) {
+function makeMockKnockoutMatch({ id, round, courtId, stage, teamA, teamB }) {
   const refA = toTeamRef(teamA);
   const refB = toTeamRef(teamB);
   return {
@@ -91,6 +105,7 @@ function makeKnockoutMatch({
     scoreB: 0,
     winnerId: null,
     status: 'Upcoming',
+    is_started: false,
     teamA: refA,
     teamB: refB,
     winner: null,
@@ -98,103 +113,29 @@ function makeKnockoutMatch({
   };
 }
 
-async function persistMatchesToSupabaseOrLocal(newMatches) {
-  const matchCodes = newMatches.map((m) => m.id);
-  const rows = newMatches.map((m) => ({
-    match_code: m.id,
-    round: m.round,
-    court: m.courtId,
-    team_a_id: m.teamAId,
-    team_b_id: m.teamBId,
-    score_a: 0,
-    score_b: 0,
-    winner_team_id: null,
-    status: 'upcoming',
-  }));
-
-  // Clean up any unstarted rows for these match codes before inserting a reshuffled draw
-  await supabase
-    .from('matches')
-    .delete()
-    .in('match_code', matchCodes)
-    .eq('status', 'upcoming');
-
-  const { error } = await supabase.from('matches').insert(rows);
-  if (!error) {
-    return { source: 'supabase' };
-  }
-
-  // Fallback: persist locally so referees can immediately run the draw even if DB RLS restricts INSERT
-  const existing = loadLocalKnockouts().filter(
-    (item) => !newMatches.some((n) => n.id === item.id)
-  );
-  saveLocalKnockouts([...existing, ...newMatches]);
-  return { source: 'local', warning: error.message };
-}
-
-export async function getKnockoutState() {
-  if (USE_MOCK) {
-    const db = loadMockDb();
-    const matches = (db?.matches || []).map((m) => {
-      const teamA = db.teams.find((t) => String(t.id) === String(m.teamAId)) || null;
-      const teamB = db.teams.find((t) => String(t.id) === String(m.teamBId)) || null;
-      const winner = m.winnerId
-        ? db.teams.find((t) => String(t.id) === String(m.winnerId)) || null
-        : null;
-      return normalizeMatch({
-        ...m,
-        teamA,
-        teamB,
-        winner,
-      });
-    });
-
-    const leaderboard = await getLeaderboard();
-    const overview = buildQuarterFinalOverview(matches, leaderboard);
-
-    const qfMatches = matches.filter((m) => m.stage === 'quarter_final');
-    const sfMatches = matches.filter((m) => m.stage === 'semi_final');
-    const finalMatches = matches.filter((m) => m.stage === 'final');
-
-    return buildStageSummary(overview, qfMatches, sfMatches, finalMatches, 'mock');
-  }
-
-  const [dbMatches, leaderboard] = await Promise.all([
-    fetchMatchesWithJoin(supabase),
-    getLeaderboard(),
-  ]);
-
-  const localMatches = loadLocalKnockouts().map(normalizeMatch).filter(Boolean);
-  const dbIds = new Set(dbMatches.map((m) => m.displayId || m.id));
-  const mergedKnockouts = [
-    ...dbMatches.filter((m) => m.stage !== 'group'),
-    ...localMatches.filter((m) => !dbIds.has(m.displayId || m.id)),
-  ];
-
-  const groupMatches = dbMatches.filter((m) => m.stage === 'group');
-  const overview = buildQuarterFinalOverview(groupMatches, leaderboard);
-
-  const qfMatches = mergedKnockouts.filter((m) => m.stage === 'quarter_final');
-  const sfMatches = mergedKnockouts.filter((m) => m.stage === 'semi_final');
-  const finalMatches = mergedKnockouts.filter((m) => m.stage === 'final');
-
-  return buildStageSummary(
-    overview,
-    qfMatches,
-    sfMatches,
-    finalMatches,
-    localMatches.length > 0 ? 'local' : 'supabase'
-  );
-}
-
-function buildStageSummary(overview, qfMatches, sfMatches, finalMatches, storageMode) {
+function buildStageSummary(overview, qfRows, sfRows, finalRows, flags = {}) {
   const qualifiers = overview.groups.flatMap((g) => g.qualifiers);
 
-  const qfCourt1 = qfMatches.filter((m) => Number(m.courtId) === 1);
-  const qfCourt2 = qfMatches.filter((m) => Number(m.courtId) === 2);
+  const qfStarted =
+    flags.qfStarted !== undefined
+      ? Boolean(flags.qfStarted)
+      : qfRows.length === 4 && qfRows.every((m) => Boolean(m.is_started));
+  const sfStarted =
+    flags.sfStarted !== undefined
+      ? Boolean(flags.sfStarted)
+      : sfRows.length === 2 && sfRows.every((m) => Boolean(m.is_started));
+  const finalStarted =
+    flags.finalStarted !== undefined
+      ? Boolean(flags.finalStarted)
+      : finalRows.length === 1 && finalRows.every((m) => Boolean(m.is_started));
+
+  const qfCourt1 = qfRows.filter((m) => Number(m.courtId) === 1);
+  const qfCourt2 = qfRows.filter((m) => Number(m.courtId) === 2);
 
   const qfComplete =
-    qfMatches.length === 4 && qfMatches.every((m) => m.status === 'Completed');
+    qfStarted &&
+    qfRows.length === 4 &&
+    qfRows.every((m) => m.status === 'Completed');
 
   const sfQualifiersFromCourt1 = qfCourt1
     .filter((m) => m.status === 'Completed' && m.winner)
@@ -215,9 +156,11 @@ function buildStageSummary(overview, qfMatches, sfMatches, finalMatches, storage
   const sfQualifiers = [...sfQualifiersFromCourt1, ...sfQualifiersFromCourt2];
 
   const sfComplete =
-    sfMatches.length === 2 && sfMatches.every((m) => m.status === 'Completed');
+    sfStarted &&
+    sfRows.length === 2 &&
+    sfRows.every((m) => m.status === 'Completed');
 
-  const finalQualifiers = sfMatches
+  const finalQualifiers = sfRows
     .filter((m) => m.status === 'Completed' && m.winner)
     .map((m) => ({
       ...m.winner,
@@ -225,22 +168,27 @@ function buildStageSummary(overview, qfMatches, sfMatches, finalMatches, storage
       fromMatch: m.displayId || m.id,
     }));
 
-  const finalMatch = finalMatches[0] || null;
+  const finalMatch = finalRows[0] || null;
   const champion =
-    finalMatch?.status === 'Completed' ? finalMatch.winner : null;
+    finalStarted && finalMatch?.status === 'Completed'
+      ? finalMatch.winner
+      : null;
 
   return {
-    storageMode,
+    tablesMissing: Boolean(flags.tablesMissing),
     overview,
     qualifiers,
-    qfMatches,
+    qfStarted,
+    sfStarted,
+    finalStarted,
+    qfMatches: qfRows,
     qfCourt1,
     qfCourt2,
     qfComplete,
     sfQualifiersFromCourt1,
     sfQualifiersFromCourt2,
     sfQualifiers,
-    sfMatches,
+    sfMatches: sfRows,
     sfComplete,
     finalQualifiers,
     finalMatch,
@@ -248,69 +196,172 @@ function buildStageSummary(overview, qfMatches, sfMatches, finalMatches, storage
   };
 }
 
-export async function generateQuarterFinals() {
-  const state = await getKnockoutState();
+export async function getKnockoutState() {
+  if (USE_MOCK) {
+    const db = loadMockDb();
+    const matches = (db?.matches || []).map((m) => {
+      const teamA =
+        db.teams.find((t) => String(t.id) === String(m.teamAId)) || null;
+      const teamB =
+        db.teams.find((t) => String(t.id) === String(m.teamBId)) || null;
+      const winner = m.winnerId
+        ? db.teams.find((t) => String(t.id) === String(m.winnerId)) || null
+        : null;
+      return normalizeMatch({
+        ...m,
+        teamA,
+        teamB,
+        winner,
+      });
+    });
 
-  if (!state.overview.groupStageComplete) {
-    throw new Error(
-      'Complete all Group Stage matches before generating the Quarter-Final draw.'
-    );
+    const leaderboard = await getLeaderboard();
+    const overview = buildQuarterFinalOverview(matches, leaderboard);
+
+    const qfRows = matches.filter((m) => m.stage === 'quarter_final');
+    const sfRows = matches.filter((m) => m.stage === 'semi_final');
+    const finalRows = matches.filter((m) => m.stage === 'final');
+    const mockFlags = db?.knockoutFlags || {
+      qfStarted: false,
+      sfStarted: false,
+      finalStarted: false,
+    };
+
+    return buildStageSummary(overview, qfRows, sfRows, finalRows, mockFlags);
   }
 
+  // Use authenticated client when logged in (so Ref 1 / Admin also see draft unstarted draws per RLS),
+  // or supabasePublic if anonymous.
+  const session = getStoredSession();
+  const readClient = session?.token ? supabase : supabasePublic;
+
+  const [dbMatches, teamsRes, leaderboard, qfRes, sfRes, finalRes] =
+    await Promise.all([
+      fetchMatchesWithJoin(supabasePublic),
+      supabasePublic.from('teams').select('*').order('team_number'),
+      getLeaderboard(supabasePublic),
+      readClient
+        .from('quarter_final_matches')
+        .select('*')
+        .order('court')
+        .order('id'),
+      readClient
+        .from('semi_final_matches')
+        .select('*')
+        .order('court')
+        .order('id'),
+      readClient.from('final_matches').select('*').order('id'),
+    ]);
+
+  if (teamsRes.error) throw teamsRes.error;
+
+  const tablesMissing = [qfRes.error, sfRes.error, finalRes.error].some(
+    (err) => err && (err.code === 'PGRST205' || err.code === '42P01')
+  );
+
+  const firstFatalError = [qfRes.error, sfRes.error, finalRes.error].find(
+    (err) => err && err.code !== 'PGRST205' && err.code !== '42P01'
+  );
+  if (firstFatalError) {
+    throw firstFatalError;
+  }
+
+  const teamMap = new Map(
+    (teamsRes.data || []).map((t) => [String(t.id ?? t.team_id), t])
+  );
+
+  const groupMatches = dbMatches.filter((m) => m.stage === 'group');
+  const overview = buildQuarterFinalOverview(groupMatches, leaderboard);
+
+  const qfRows = enrichKnockoutRows(qfRes.data, teamMap, 'quarter_final', 6);
+  const sfRows = enrichKnockoutRows(sfRes.data, teamMap, 'semi_final', 7);
+  const finalRows = enrichKnockoutRows(finalRes.data, teamMap, 'final', 8);
+
+  return buildStageSummary(overview, qfRows, sfRows, finalRows, {
+    tablesMissing,
+  });
+}
+
+function assertCanManageDraws() {
+  const session = getStoredSession();
+  if (!canManageKnockoutDraws(session?.user)) {
+    throw new Error(
+      'Only Referee 1 (Khanjan) or Tournament Admin can shuffle or start knockout stages.'
+    );
+  }
+  return session.user;
+}
+
+export async function shuffleQuarterFinals() {
+  const user = assertCanManageDraws();
+  const state = await getKnockoutState();
+
+  if (state.tablesMissing) {
+    throw new Error(
+      'Knockout tables are not created in Supabase yet. Run frontend/supabase/knockouts.sql in Supabase SQL Editor.'
+    );
+  }
+  if (!state.overview.groupStageComplete) {
+    throw new Error(
+      'Complete all Group Stage matches before shuffling Quarter-Finals.'
+    );
+  }
   if (state.qualifiers.length < 8) {
     throw new Error(
       `Expected 8 qualified teams (top 2 from Groups A–D), found ${state.qualifiers.length}.`
     );
   }
-
   if (state.qfMatches.some((m) => m.status !== 'Upcoming')) {
     throw new Error(
-      'Cannot regenerate Quarter-Finals once a Quarter-Final match has started.'
+      'Cannot reshuffle Quarter-Finals once a Quarter-Final match has started scoring.'
     );
   }
 
-  // Randomly shuffle all 8 qualified teams: 4 teams (2 matches) on Court 1, 4 teams (2 matches) on Court 2
   const shuffled = shuffleArray(state.qualifiers);
 
-  const newQfMatches = [
-    makeKnockoutMatch({
-      id: 'QF1',
-      round: 6,
-      courtId: 1,
-      stage: 'quarter_final',
-      teamA: shuffled[0],
-      teamB: shuffled[1],
-    }),
-    makeKnockoutMatch({
-      id: 'QF2',
-      round: 6,
-      courtId: 1,
-      stage: 'quarter_final',
-      teamA: shuffled[2],
-      teamB: shuffled[3],
-    }),
-    makeKnockoutMatch({
-      id: 'QF3',
-      round: 6,
-      courtId: 2,
-      stage: 'quarter_final',
-      teamA: shuffled[4],
-      teamB: shuffled[5],
-    }),
-    makeKnockoutMatch({
-      id: 'QF4',
-      round: 6,
-      courtId: 2,
-      stage: 'quarter_final',
-      teamA: shuffled[6],
-      teamB: shuffled[7],
-    }),
-  ];
-
   if (USE_MOCK) {
+    const newQfMatches = [
+      makeMockKnockoutMatch({
+        id: 'QF1',
+        round: 6,
+        courtId: 1,
+        stage: 'quarter_final',
+        teamA: shuffled[0],
+        teamB: shuffled[1],
+      }),
+      makeMockKnockoutMatch({
+        id: 'QF2',
+        round: 6,
+        courtId: 1,
+        stage: 'quarter_final',
+        teamA: shuffled[2],
+        teamB: shuffled[3],
+      }),
+      makeMockKnockoutMatch({
+        id: 'QF3',
+        round: 6,
+        courtId: 2,
+        stage: 'quarter_final',
+        teamA: shuffled[4],
+        teamB: shuffled[5],
+      }),
+      makeMockKnockoutMatch({
+        id: 'QF4',
+        round: 6,
+        courtId: 2,
+        stage: 'quarter_final',
+        teamA: shuffled[6],
+        teamB: shuffled[7],
+      }),
+    ];
+
     const db = loadMockDb();
+    db.knockoutFlags = {
+      ...(db.knockoutFlags || {}),
+      qfStarted: false,
+    };
     db.matches = [
-      ...db.matches.filter(
+      ...(db.matches || []).filter(
         (m) => m.stage !== 'quarter_final' && !['QF1', 'QF2', 'QF3', 'QF4'].includes(m.id)
       ),
       ...newQfMatches,
@@ -319,11 +370,64 @@ export async function generateQuarterFinals() {
     return getKnockoutState();
   }
 
-  await persistMatchesToSupabaseOrLocal(newQfMatches);
+  const nowIso = new Date().toISOString();
+  const rows = [
+    { id: 'QF1', court: 1, team_a_id: shuffled[0].teamId, team_b_id: shuffled[1].teamId },
+    { id: 'QF2', court: 1, team_a_id: shuffled[2].teamId, team_b_id: shuffled[3].teamId },
+    { id: 'QF3', court: 2, team_a_id: shuffled[4].teamId, team_b_id: shuffled[5].teamId },
+    { id: 'QF4', court: 2, team_a_id: shuffled[6].teamId, team_b_id: shuffled[7].teamId },
+  ].map((r) => ({
+    ...r,
+    score_a: 0,
+    score_b: 0,
+    winner_team_id: null,
+    status: 'upcoming',
+    is_started: false,
+    updated_by: user.id || null,
+    updated_at: nowIso,
+  }));
+
+  const { error } = await supabase
+    .from('quarter_final_matches')
+    .upsert(rows, { onConflict: 'id' });
+
+  if (error) throw error;
   return getKnockoutState();
 }
 
-export async function generateSemiFinals() {
+export async function startQuarterFinals() {
+  const user = assertCanManageDraws();
+  const state = await getKnockoutState();
+
+  if (state.qfMatches.length !== 4) {
+    throw new Error('Shuffle the Quarter-Final matches first before starting.');
+  }
+
+  if (USE_MOCK) {
+    const db = loadMockDb();
+    db.knockoutFlags = { ...(db.knockoutFlags || {}), qfStarted: true };
+    db.matches = db.matches.map((m) =>
+      m.stage === 'quarter_final' ? { ...m, is_started: true } : m
+    );
+    saveMockDb(db);
+    return getKnockoutState();
+  }
+
+  const { error } = await supabase
+    .from('quarter_final_matches')
+    .update({
+      is_started: true,
+      updated_by: user.id || null,
+      updated_at: new Date().toISOString(),
+    })
+    .in('id', ['QF1', 'QF2', 'QF3', 'QF4']);
+
+  if (error) throw error;
+  return getKnockoutState();
+}
+
+export async function shuffleSemiFinals() {
+  const user = assertCanManageDraws();
   const state = await getKnockoutState();
 
   if (!state.qfComplete) {
@@ -331,39 +435,41 @@ export async function generateSemiFinals() {
       'All 4 Quarter-Final matches (2 on Court 1 and 2 on Court 2) must be completed first.'
     );
   }
-
   if (state.sfMatches.some((m) => m.status !== 'Upcoming')) {
     throw new Error(
-      'Cannot regenerate Semi-Finals once a Semi-Final match has started.'
+      'Cannot reshuffle Semi-Finals once a Semi-Final match has started scoring.'
     );
   }
 
-  // Randomly pair the 4 Quarter-Final winners (2 from Court 1 + 2 from Court 2)
   const shuffled = shuffleArray(state.sfQualifiers);
 
-  const newSfMatches = [
-    makeKnockoutMatch({
-      id: 'SF1',
-      round: 7,
-      courtId: 1,
-      stage: 'semi_final',
-      teamA: shuffled[0],
-      teamB: shuffled[1],
-    }),
-    makeKnockoutMatch({
-      id: 'SF2',
-      round: 7,
-      courtId: 2,
-      stage: 'semi_final',
-      teamA: shuffled[2],
-      teamB: shuffled[3],
-    }),
-  ];
-
   if (USE_MOCK) {
+    const newSfMatches = [
+      makeMockKnockoutMatch({
+        id: 'SF1',
+        round: 7,
+        courtId: 1,
+        stage: 'semi_final',
+        teamA: shuffled[0],
+        teamB: shuffled[1],
+      }),
+      makeMockKnockoutMatch({
+        id: 'SF2',
+        round: 7,
+        courtId: 2,
+        stage: 'semi_final',
+        teamA: shuffled[2],
+        teamB: shuffled[3],
+      }),
+    ];
+
     const db = loadMockDb();
+    db.knockoutFlags = {
+      ...(db.knockoutFlags || {}),
+      sfStarted: false,
+    };
     db.matches = [
-      ...db.matches.filter(
+      ...(db.matches || []).filter(
         (m) => m.stage !== 'semi_final' && !['SF1', 'SF2'].includes(m.id)
       ),
       ...newSfMatches,
@@ -372,104 +478,237 @@ export async function generateSemiFinals() {
     return getKnockoutState();
   }
 
-  await persistMatchesToSupabaseOrLocal(newSfMatches);
+  const nowIso = new Date().toISOString();
+  const rows = [
+    { id: 'SF1', court: 1, team_a_id: shuffled[0].id, team_b_id: shuffled[1].id },
+    { id: 'SF2', court: 2, team_a_id: shuffled[2].id, team_b_id: shuffled[3].id },
+  ].map((r) => ({
+    ...r,
+    score_a: 0,
+    score_b: 0,
+    winner_team_id: null,
+    status: 'upcoming',
+    is_started: false,
+    updated_by: user.id || null,
+    updated_at: nowIso,
+  }));
+
+  const { error } = await supabase
+    .from('semi_final_matches')
+    .upsert(rows, { onConflict: 'id' });
+
+  if (error) throw error;
   return getKnockoutState();
 }
 
-export async function generateFinal() {
+export async function startSemiFinals() {
+  const user = assertCanManageDraws();
   const state = await getKnockoutState();
 
-  if (!state.sfComplete) {
-    throw new Error('Both Semi-Final matches must be completed first.');
+  if (state.sfMatches.length !== 2) {
+    throw new Error('Shuffle the Semi-Final matches first before starting.');
   }
-
-  if (state.finalMatch && state.finalMatch.status !== 'Upcoming') {
-    throw new Error('The Final match has already started or completed.');
-  }
-
-  const newFinal = makeKnockoutMatch({
-    id: 'FINAL',
-    round: 8,
-    courtId: 1,
-    stage: 'final',
-    teamA: state.finalQualifiers[0],
-    teamB: state.finalQualifiers[1],
-  });
 
   if (USE_MOCK) {
     const db = loadMockDb();
+    db.knockoutFlags = { ...(db.knockoutFlags || {}), sfStarted: true };
+    db.matches = db.matches.map((m) =>
+      m.stage === 'semi_final' ? { ...m, is_started: true } : m
+    );
+    saveMockDb(db);
+    return getKnockoutState();
+  }
+
+  const { error } = await supabase
+    .from('semi_final_matches')
+    .update({
+      is_started: true,
+      updated_by: user.id || null,
+      updated_at: new Date().toISOString(),
+    })
+    .in('id', ['SF1', 'SF2']);
+
+  if (error) throw error;
+  return getKnockoutState();
+}
+
+export async function startFinal() {
+  const user = assertCanManageDraws();
+  const state = await getKnockoutState();
+
+  if (!state.sfComplete || state.finalQualifiers.length < 2) {
+    throw new Error('Both Semi-Final matches must be completed first.');
+  }
+
+  if (USE_MOCK) {
+    const newFinal = makeMockKnockoutMatch({
+      id: 'FINAL',
+      round: 8,
+      courtId: 1,
+      stage: 'final',
+      teamA: state.finalQualifiers[0],
+      teamB: state.finalQualifiers[1],
+    });
+    newFinal.is_started = true;
+
+    const db = loadMockDb();
+    db.knockoutFlags = { ...(db.knockoutFlags || {}), finalStarted: true };
     db.matches = [
-      ...db.matches.filter((m) => m.stage !== 'final' && m.id !== 'FINAL'),
+      ...(db.matches || []).filter((m) => m.stage !== 'final' && m.id !== 'FINAL'),
       newFinal,
     ];
     saveMockDb(db);
     return getKnockoutState();
   }
 
-  await persistMatchesToSupabaseOrLocal([newFinal]);
+  const { error } = await supabase.from('final_matches').upsert(
+    {
+      id: 'FINAL',
+      court: 1,
+      team_a_id: state.finalQualifiers[0].id,
+      team_b_id: state.finalQualifiers[1].id,
+      score_a: 0,
+      score_b: 0,
+      winner_team_id: null,
+      status: 'upcoming',
+      is_started: true,
+      updated_by: user.id || null,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'id' }
+  );
+
+  if (error) throw error;
   return getKnockoutState();
 }
 
 export async function saveKnockoutMatchScore(match, { scoreA, scoreB }) {
-  const localItems = loadLocalKnockouts();
-  const localIndex = localItems.findIndex((m) => m.id === match.id);
+  const parsedA = Number(scoreA);
+  const parsedB = Number(scoreB);
 
-  if (!USE_MOCK && localIndex !== -1) {
-    const session = getStoredSession();
-    if (
-      session?.user?.role === 'referee' &&
-      Number(session.user.courtId) !== Number(match.courtId)
-    ) {
-      throw new Error('Referees can only update scores for their assigned court.');
-    }
-    localItems[localIndex] = {
-      ...localItems[localIndex],
-      scoreA: Number(scoreA),
-      scoreB: Number(scoreB),
-      status: 'Live',
-      lastUpdated: new Date().toISOString(),
-    };
-    saveLocalKnockouts(localItems);
+  if (
+    !Number.isInteger(parsedA) ||
+    !Number.isInteger(parsedB) ||
+    parsedA < 0 ||
+    parsedB < 0
+  ) {
+    throw new Error('Scores must be non-negative whole integers.');
+  }
+
+  const session = getStoredSession();
+  if (
+    session?.user?.role === 'referee' &&
+    Number(session.user.courtId) !== Number(match.courtId)
+  ) {
+    throw new Error('Referees can only score matches assigned to their court.');
+  }
+
+  if (USE_MOCK) {
+    await updateScore(match.id, { scoreA: parsedA, scoreB: parsedB });
     return getKnockoutState();
   }
 
-  await updateScore(match.id, { scoreA, scoreB });
+  const table = TABLE_BY_STAGE[match.stage];
+  if (!table) {
+    throw new Error(`Unsupported knockout stage: ${match.stage}`);
+  }
+
+  const { error } = await supabase
+    .from(table)
+    .update({
+      score_a: parsedA,
+      score_b: parsedB,
+      status: 'live',
+      updated_by: session?.user?.id || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', match.id);
+
+  if (error) throw error;
   return getKnockoutState();
 }
 
 export async function completeKnockoutMatch(match, { scoreA, scoreB }) {
   const parsedA = Number(scoreA);
   const parsedB = Number(scoreB);
+  if (
+    !Number.isInteger(parsedA) ||
+    !Number.isInteger(parsedB) ||
+    parsedA < 0 ||
+    parsedB < 0
+  ) {
+    throw new Error('Final scores must be non-negative whole integers.');
+  }
   if (parsedA === parsedB) {
     throw new Error('A knockout match cannot end in a tie.');
   }
 
-  const localItems = loadLocalKnockouts();
-  const localIndex = localItems.findIndex((m) => m.id === match.id);
+  const session = getStoredSession();
+  if (
+    session?.user?.role === 'referee' &&
+    Number(session.user.courtId) !== Number(match.courtId)
+  ) {
+    throw new Error('Referees can only complete matches assigned to their court.');
+  }
 
-  if (!USE_MOCK && localIndex !== -1) {
-    const session = getStoredSession();
-    if (
-      session?.user?.role === 'referee' &&
-      Number(session.user.courtId) !== Number(match.courtId)
-    ) {
-      throw new Error('Referees can only complete matches on their assigned court.');
-    }
-    const current = localItems[localIndex];
-    const winnerTeam = parsedA > parsedB ? current.teamA : current.teamB;
-    localItems[localIndex] = {
-      ...current,
-      scoreA: parsedA,
-      scoreB: parsedB,
-      winnerId: winnerTeam?.id ?? null,
-      winner: winnerTeam ?? null,
-      status: 'Completed',
-      lastUpdated: new Date().toISOString(),
-    };
-    saveLocalKnockouts(localItems);
+  if (USE_MOCK) {
+    await completeMatch(match.id, { scoreA: parsedA, scoreB: parsedB });
     return getKnockoutState();
   }
 
-  await completeMatch(match.id, { scoreA: parsedA, scoreB: parsedB });
+  const table = TABLE_BY_STAGE[match.stage];
+  if (!table) {
+    throw new Error(`Unsupported knockout stage: ${match.stage}`);
+  }
+
+  const winnerId = parsedA > parsedB ? match.teamAId : match.teamBId;
+
+  const { error } = await supabase
+    .from(table)
+    .update({
+      score_a: parsedA,
+      score_b: parsedB,
+      winner_team_id: winnerId,
+      status: 'completed',
+      updated_by: session?.user?.id || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', match.id);
+
+  if (error) throw error;
   return getKnockoutState();
+}
+
+export function subscribeToKnockouts(onUpdate) {
+  if (USE_MOCK) {
+    return () => {};
+  }
+
+  const channel = supabasePublic
+    .channel('knockout-tables-sync')
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'matches' },
+      () => onUpdate()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'quarter_final_matches' },
+      () => onUpdate()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'semi_final_matches' },
+      () => onUpdate()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'final_matches' },
+      () => onUpdate()
+    )
+    .subscribe();
+
+  return () => {
+    void supabasePublic.removeChannel(channel);
+  };
 }

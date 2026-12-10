@@ -309,9 +309,9 @@ export const MOCK_AUTH_USERS = [
     courtId: null,
   },
   {
-    id: 'REF-01',
-    name: 'Jaydev Sir',
-    email: 'jaydev@showdown.app',
+    id: 'REF-03',
+    name: 'Khanjan',
+    email: 'khanjan@showdown.app',
     password: 'password123',
     role: 'referee',
     courtId: 1,
