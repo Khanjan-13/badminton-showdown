@@ -250,7 +250,10 @@ export default function CourtScoring() {
     { immediate: isAuthorizedCourt }
   );
 
-  const matches = useMemo(() => courtData?.matches || [], [courtData]);
+  const matches = useMemo(
+    () => (Array.isArray(courtData?.matches) ? courtData.matches : []),
+    [courtData]
+  );
   const paramMatchId = searchParams.get('matchId');
 
   const activeMatch = useMemo(() => {

@@ -9,13 +9,13 @@ import { InlineAlert } from '../components/common/StateMessage';
 const USE_MOCK = import.meta.env.VITE_USE_MOCK_DATA === 'true';
 
 const DEMO_ACCOUNTS = [
-  { label: 'Admin', email: 'admin@showdown.app', password: 'password123' },
-  { label: 'Court 1 Ref', email: 'jaydev@showdown.app', password: 'password123' },
-  { label: 'Court 2 Ref', email: 'abhishek@showdown.app', password: 'password123' },
-  { label: 'Court 3 Ref', email: 'vraj@showdown.app', password: 'password123' },
+  { role: 'admin', label: 'Admin', email: 'admin@showdown.app', password: 'password123' },
+  { role: 'referee', label: 'Court 1 Ref', email: 'jaydev@showdown.app', password: 'password123' },
+  { role: 'referee', label: 'Court 2 Ref', email: 'abhishek@showdown.app', password: 'password123' },
+  { role: 'referee', label: 'Court 3 Ref', email: 'vraj@showdown.app', password: 'password123' },
 ];
 
-export default function Login() {
+export default function Login({ portal }) {
   const { isAuthenticated, user, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -26,6 +26,24 @@ export default function Login() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [authError, setAuthError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const visibleDemoAccounts = portal
+    ? DEMO_ACCOUNTS.filter((acc) => acc.role === portal)
+    : DEMO_ACCOUNTS;
+
+  const heading =
+    portal === 'admin'
+      ? 'Admin Sign In'
+      : portal === 'referee'
+        ? 'Referee Sign In'
+        : 'Sign in to ShuttleOS';
+
+  const subheading =
+    portal === 'admin'
+      ? 'Badminton Showdown 2026 • Tournament Administration'
+      : portal === 'referee'
+        ? 'Badminton Showdown 2026 • Court Scoring Console'
+        : 'Badminton Showdown 2026 • Officials & Admin';
 
   if (isAuthenticated && user) {
     const target =
@@ -87,7 +105,7 @@ export default function Login() {
       <div className="mx-auto flex w-full max-w-5xl items-center justify-between">
         <BrandLogo subtitle="Badminton Showdown 2026" />
         <Link
-          to="/live"
+          to="/"
           className="inline-flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3.5 py-2 text-xs font-medium text-[#1D1D1F] shadow-2xs transition hover:bg-neutral-50"
         >
           <Radio className="h-3.5 w-3.5 text-orange-500" />
@@ -115,10 +133,10 @@ export default function Login() {
               </svg>
             </div>
             <h1 className="mt-4 text-xl font-semibold tracking-tight text-[#1D1D1F]">
-              Sign in to ShuttleOS
+              {heading}
             </h1>
             <p className="mt-1 text-sm text-[#6E6E73]">
-              Badminton Showdown 2026 • Officials &amp; Admin
+              {subheading}
             </p>
           </div>
 
@@ -225,7 +243,7 @@ export default function Login() {
                 Mock Mode Quick Fill (password: <code className="text-[#424245]">password123</code>)
               </div>
               <div className="mt-2.5 grid grid-cols-2 gap-2">
-                {DEMO_ACCOUNTS.map((acc) => (
+                {visibleDemoAccounts.map((acc) => (
                   <button
                     key={acc.email}
                     type="button"

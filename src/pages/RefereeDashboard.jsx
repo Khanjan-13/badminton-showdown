@@ -37,7 +37,7 @@ export default function RefereeDashboard() {
   } = useAsyncData(fetcher);
 
   const { currentMatch, upcomingMatches, completedMatches } = useMemo(() => {
-    const matches = courtData?.matches || [];
+    const matches = Array.isArray(courtData?.matches) ? courtData.matches : [];
     const live = matches.find((m) => m.status === 'Live');
     const upcoming = matches.filter((m) => m.status === 'Upcoming');
     const completed = matches.filter((m) => m.status === 'Completed');

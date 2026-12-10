@@ -47,7 +47,9 @@ export default function AppLayout({ children, tournamentName = 'Badminton Showdo
   const handleConfirmLogout = () => {
     setLogoutConfirmOpen(false);
     logout();
-    navigate('/login', { replace: true });
+    navigate(isAdmin ? '/khanjan/admin/login' : '/khanjan/referee/login', {
+      replace: true,
+    });
   };
 
   const renderNavLinks = (onNavigate) => (
@@ -94,7 +96,7 @@ export default function AppLayout({ children, tournamentName = 'Badminton Showdo
               Public View
             </div>
             <NavLink
-              to="/live"
+              to="/"
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-[#424245] transition-colors hover:bg-neutral-100 hover:text-[#1D1D1F]"
@@ -170,7 +172,7 @@ export default function AppLayout({ children, tournamentName = 'Badminton Showdo
               {renderNavLinks(() => setMobileMenuOpen(false))}
               <div className="mt-5 border-t border-neutral-100 pt-4">
                 <NavLink
-                  to="/live"
+                  to="/"
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-[#424245] hover:bg-neutral-100"
                 >

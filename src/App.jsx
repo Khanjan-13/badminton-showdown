@@ -1,6 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
-import { useAuth } from './hooks/useAuth';
+import ErrorBoundary from './components/common/ErrorBoundary';
 import ProtectedRoute from './routes/ProtectedRoute';
 
 import Login from './pages/Login';
@@ -14,51 +14,45 @@ import Settings from './pages/Settings';
 import RefereeDashboard from './pages/RefereeDashboard';
 import CourtScoring from './pages/CourtScoring';
 
-function RootRedirect() {
-  const { isAuthenticated, user } = useAuth();
-  if (isAuthenticated && user) {
-    return (
-      <Navigate
-        to={user.role === 'admin' ? '/admin/dashboard' : '/referee/dashboard'}
-        replace
-      />
-    );
-  }
-  return <Navigate to="/login" replace />;
-}
-
 export default function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<RootRedirect />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/live" element={<LiveScoreboard />} />
+    <ErrorBoundary>
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            {/* Public Live Scoreboard */}
+            <Route path="/" element={<LiveScoreboard />} />
+            <Route path="/live" element={<LiveScoreboard />} />
 
-          {/* Admin Routes */}
-          <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
-            <Route path="/admin/dashboard" element={<AdminDashboard />} />
-            <Route path="/admin/matches" element={<Matches />} />
-            <Route path="/admin/teams" element={<Teams />} />
-            <Route path="/admin/referees" element={<Referees />} />
-            <Route path="/admin/leaderboard" element={<Leaderboard />} />
-            <Route path="/admin/settings" element={<Settings />} />
-          </Route>
+            {/* Dedicated Login Routes */}
+            <Route path="/khanjan/referee/login" element={<Login portal="referee" />} />
+            <Route path="/khanjan/admin/login" element={<Login portal="admin" />} />
+            <Route path="/login" element={<Login />} />
 
-          {/* Referee Routes */}
-          <Route
-            element={
-              <ProtectedRoute allowedRoles={['referee']} enforceCourtMatch />
-            }
-          >
-            <Route path="/referee/dashboard" element={<RefereeDashboard />} />
-            <Route path="/referee/court/:courtId" element={<CourtScoring />} />
-          </Route>
+            {/* Admin Routes */}
+            <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
+              <Route path="/admin/dashboard" element={<AdminDashboard />} />
+              <Route path="/admin/matches" element={<Matches />} />
+              <Route path="/admin/teams" element={<Teams />} />
+              <Route path="/admin/referees" element={<Referees />} />
+              <Route path="/admin/leaderboard" element={<Leaderboard />} />
+              <Route path="/admin/settings" element={<Settings />} />
+            </Route>
 
-          <Route path="*" element={<RootRedirect />} />
-        </Routes>
-      </BrowserRouter>
-    </AuthProvider>
+            {/* Referee Routes */}
+            <Route
+              element={
+                <ProtectedRoute allowedRoles={['referee']} enforceCourtMatch />
+              }
+            >
+              <Route path="/referee/dashboard" element={<RefereeDashboard />} />
+              <Route path="/referee/court/:courtId" element={<CourtScoring />} />
+            </Route>
+
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }

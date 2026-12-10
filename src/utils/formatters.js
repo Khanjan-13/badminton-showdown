@@ -26,5 +26,10 @@ export function formatFullDateTime(isoString) {
 
 export function formatPlayers(team) {
   if (!team) return 'TBD';
-  return `${team.player1} & ${team.player2}`;
+  if (typeof team === 'string') return team;
+  if (team.player1 || team.player2) {
+    return [team.player1, team.player2].filter(Boolean).join(' & ');
+  }
+  if (team.players) return String(team.players);
+  return '—';
 }

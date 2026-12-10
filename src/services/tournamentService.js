@@ -49,6 +49,68 @@ function saveMockDb(db) {
   }
 }
 
+function normalizeStatus(status) {
+  const s = String(status || '').trim().toLowerCase();
+  if (s === 'live' || s === 'in_progress' || s === 'ongoing') return 'Live';
+  if (s === 'completed' || s === 'finished' || s === 'done') return 'Completed';
+  return 'Upcoming';
+}
+
+function normalizeTeamRef(rawTeam, fallbackName, fallbackPlayers) {
+  if (rawTeam && typeof rawTeam === 'object') {
+    return {
+      ...rawTeam,
+      name: String(rawTeam.name ?? rawTeam.teamName ?? fallbackName ?? 'TBD'),
+    };
+  }
+  if (typeof rawTeam === 'string' && rawTeam.trim()) {
+    return {
+      name: rawTeam.trim(),
+      players: fallbackPlayers || '',
+    };
+  }
+  if (fallbackName) {
+    return {
+      name: String(fallbackName),
+      players: fallbackPlayers || '',
+    };
+  }
+  return null;
+}
+
+function normalizeMatch(m) {
+  if (!m || typeof m !== 'object') return null;
+  const teamA = normalizeTeamRef(
+    m.teamA,
+    m.teamAName ?? m.team_a_name ?? m.team_a,
+    m.teamAPlayers ?? m.team_a_players
+  );
+  const teamB = normalizeTeamRef(
+    m.teamB,
+    m.teamBName ?? m.team_b_name ?? m.team_b,
+    m.teamBPlayers ?? m.team_b_players
+  );
+  const winner = normalizeTeamRef(
+    m.winner,
+    m.winnerName ?? m.winner_name,
+    ''
+  );
+
+  return {
+    ...m,
+    id: String(m.id ?? m.matchId ?? m.match_id ?? ''),
+    round: Number(m.round ?? 1) || 1,
+    courtId: Number(m.courtId ?? m.court_id ?? m.court ?? 0) || 0,
+    scoreA: Number(m.scoreA ?? m.score_a ?? 0) || 0,
+    scoreB: Number(m.scoreB ?? m.score_b ?? 0) || 0,
+    status: normalizeStatus(m.status),
+    teamA,
+    teamB,
+    winner,
+    lastUpdated: m.lastUpdated ?? m.last_updated ?? m.updatedAt ?? null,
+  };
+}
+
 function enrichMatch(match, teamMap) {
   const teamA = teamMap.get(match.teamAId) || null;
   const teamB = teamMap.get(match.teamBId) || null;
@@ -188,7 +250,12 @@ export async function getMatches(filters = {}) {
   }
 
   const data = await callApi('getMatches', filters);
-  return data?.matches ?? data;
+  const list = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.matches)
+      ? data.matches
+      : [];
+  return list.map(normalizeMatch).filter(Boolean);
 }
 
 export async function getMatchById(matchId) {
@@ -202,7 +269,7 @@ export async function getMatchById(matchId) {
   }
 
   const data = await callApi('getMatchById', { matchId });
-  return data?.match ?? data;
+  return normalizeMatch(data?.match ?? data);
 }
 
 export async function getMatchesByCourt(courtId) {
@@ -233,7 +300,19 @@ export async function getMatchesByCourt(courtId) {
     };
   }
 
-  return callApi('getMatchesByCourt', { courtId: numericCourtId });
+  const data = await callApi('getMatchesByCourt', { courtId: numericCourtId });
+  const rawMatches = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.matches)
+      ? data.matches
+      : Array.isArray(data?.data)
+        ? data.data
+        : [];
+  return {
+    courtId: Number(data?.courtId) || numericCourtId,
+    matches: rawMatches.map(normalizeMatch).filter(Boolean),
+    referees: Array.isArray(data?.referees) ? data.referees : [],
+  };
 }
 
 export async function getSettings() {
@@ -299,7 +378,30 @@ export async function getDashboard() {
     };
   }
 
-  return callApi('getDashboard');
+  const data = await callApi('getDashboard');
+  return {
+    settings: data?.settings || {},
+    summary: data?.summary || {
+      totalTeams: 0,
+      totalMatches: 0,
+      completedMatches: 0,
+      liveMatches: 0,
+      upcomingMatches: 0,
+      totalCourts: 3,
+    },
+    courts: Array.isArray(data?.courts)
+      ? data.courts.map((c) => ({
+          ...c,
+          currentMatch: c.currentMatch ? normalizeMatch(c.currentMatch) : null,
+        }))
+      : [],
+    recentResults: Array.isArray(data?.recentResults)
+      ? data.recentResults.map(normalizeMatch).filter(Boolean)
+      : [],
+    leaderboardPreview: Array.isArray(data?.leaderboardPreview)
+      ? data.leaderboardPreview
+      : [],
+  };
 }
 
 export async function updateScore(matchId, { scoreA, scoreB }) {
@@ -368,7 +470,7 @@ export async function updateScore(matchId, { scoreA, scoreB }) {
     scoreA: parsedA,
     scoreB: parsedB,
   });
-  return data?.match ?? data;
+  return normalizeMatch(data?.match ?? data);
 }
 
 export async function completeMatch(matchId, payload = {}) {
@@ -428,7 +530,7 @@ export async function completeMatch(matchId, payload = {}) {
     matchId,
     ...payload,
   });
-  return data?.match ?? data;
+  return normalizeMatch(data?.match ?? data);
 }
 
 export async function getLeaderboard() {
@@ -440,7 +542,11 @@ export async function getLeaderboard() {
   }
 
   const data = await callApi('getLeaderboard');
-  return data?.leaderboard ?? data;
+  return Array.isArray(data)
+    ? data
+    : Array.isArray(data?.leaderboard)
+      ? data.leaderboard
+      : [];
 }
 
 export async function getReferees() {
@@ -451,7 +557,11 @@ export async function getReferees() {
   }
 
   const data = await callApi('getReferees');
-  return data?.referees ?? data;
+  return Array.isArray(data)
+    ? data
+    : Array.isArray(data?.referees)
+      ? data.referees
+      : [];
 }
 
 export async function getPublicScoreboard() {
@@ -483,5 +593,22 @@ export async function getPublicScoreboard() {
     };
   }
 
-  return callApi('getPublicScoreboard', {}, { skipAuth: true });
+  const data = await callApi('getPublicScoreboard', {}, { skipAuth: true });
+  return {
+    ...data,
+    courts: Array.isArray(data?.courts)
+      ? data.courts.map((c) => ({
+          ...c,
+          currentMatch: c.currentMatch ? normalizeMatch(c.currentMatch) : null,
+          nextMatch: c.nextMatch ? normalizeMatch(c.nextMatch) : null,
+        }))
+      : [],
+    upcomingMatches: Array.isArray(data?.upcomingMatches)
+      ? data.upcomingMatches.map(normalizeMatch).filter(Boolean)
+      : [],
+    recentCompleted: Array.isArray(data?.recentCompleted)
+      ? data.recentCompleted.map(normalizeMatch).filter(Boolean)
+      : [],
+    leaderboard: Array.isArray(data?.leaderboard) ? data.leaderboard : [],
+  };
 }

@@ -1,6 +1,5 @@
 import { useCallback } from 'react';
-import { Link } from 'react-router-dom';
-import { Clock, CheckCircle2, Radio, RefreshCw, Trophy, LogIn } from 'lucide-react';
+import { Clock, CheckCircle2, Radio, RefreshCw, Trophy } from 'lucide-react';
 import BrandLogo from '../components/common/BrandLogo';
 import Card from '../components/common/Card';
 import StatusBadge from '../components/common/StatusBadge';
@@ -67,14 +66,6 @@ export default function LiveScoreboard() {
                   : 'Auto 5s'}
               </span>
             </button>
-
-            <Link
-              to="/login"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-[#FBFBFD] px-3 py-1.5 text-xs font-medium text-[#424245] transition hover:bg-neutral-100"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              <span>Officials</span>
-            </Link>
           </div>
         </div>
       </header>

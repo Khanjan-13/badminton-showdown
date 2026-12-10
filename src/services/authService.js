@@ -7,13 +7,37 @@ function delay(ms = 350) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function parseCourtId(rawCourt) {
+  if (rawCourt === null || rawCourt === undefined || rawCourt === '') return null;
+  if (typeof rawCourt === 'number') return Number.isFinite(rawCourt) ? rawCourt : null;
+  const match = String(rawCourt).match(/\d+/);
+  return match ? Number(match[0]) : null;
+}
+
+export function normalizeUser(rawUser) {
+  if (!rawUser || typeof rawUser !== 'object') return null;
+  const role = String(rawUser.role || '').trim().toLowerCase();
+  const courtId = parseCourtId(
+    rawUser.courtId ?? rawUser.court_id ?? rawUser.assignedCourt ?? rawUser.court
+  );
+
+  return {
+    ...rawUser,
+    role,
+    courtId,
+  };
+}
+
 export function getStoredSession() {
   try {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);
     if (!raw) return null;
     const session = JSON.parse(raw);
     if (!session?.token || !session?.user) return null;
-    return session;
+    return {
+      token: session.token,
+      user: normalizeUser(session.user),
+    };
   } catch {
     return null;
   }
@@ -47,13 +71,13 @@ export async function login(email, password) {
 
     const session = {
       token: `mock-jwt-${matched.id}-${Date.now()}`,
-      user: {
+      user: normalizeUser({
         id: matched.id,
         name: matched.name,
         email: matched.email,
         role: matched.role,
         courtId: matched.courtId,
-      },
+      }),
     };
     persistSession(session);
     return session;
@@ -74,7 +98,7 @@ export async function login(email, password) {
 
   const session = {
     token: data.token,
-    user: data.user,
+    user: normalizeUser(data.user),
   };
   persistSession(session);
   return session;
