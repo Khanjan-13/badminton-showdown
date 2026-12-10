@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Play, RefreshCw, Trophy } from 'lucide-react';
+import { Play, RefreshCw, RotateCcw, Trophy } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useAsyncData } from '../hooks/useAsyncData';
 import AppLayout from '../components/layout/AppLayout';
@@ -9,7 +9,6 @@ import Button from '../components/common/Button';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import {
   KnockoutMatchCard,
-  KnockoutScoreModal,
   WaitingForHostCard,
 } from '../components/tournament/KnockoutWidgets';
 import {
@@ -24,6 +23,7 @@ export default function Finals() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const canManage = knockoutService.canManageKnockoutDraws(user);
+  const basePath = isAdmin ? '/admin' : '/referee';
 
   const fetcher = useCallback(() => knockoutService.getKnockoutState(), []);
   const { data: state, loading, refreshing, error, reload, refresh } =
@@ -31,9 +31,10 @@ export default function Finals() {
 
   const [busy, setBusy] = useState(false);
   const [confirmStart, setConfirmStart] = useState(false);
+  const [confirmResetStage, setConfirmResetStage] = useState(false);
+  const [resetMatchTarget, setResetMatchTarget] = useState(null);
   const [feedback, setFeedback] = useState('');
   const [actionError, setActionError] = useState('');
-  const [scoringMatch, setScoringMatch] = useState(null);
 
   useEffect(() => {
     const unsubscribe = knockoutService.subscribeToKnockouts(() => {
@@ -61,16 +62,37 @@ export default function Finals() {
     }
   };
 
-  const handleSaveScore = async (match, scores) => {
-    await knockoutService.saveKnockoutMatchScore(match, scores);
-    setFeedback(`Saved score for ${match.displayId || match.id}.`);
-    await refresh();
+  const handleResetMatch = async () => {
+    if (!resetMatchTarget) return;
+    setBusy(true);
+    setActionError('');
+    setFeedback('');
+    try {
+      await knockoutService.resetKnockoutMatch(resetMatchTarget);
+      setFeedback('Final match reset to 0 – 0 (Upcoming).');
+      await refresh();
+    } catch (err) {
+      setActionError(err.message || 'Unable to reset Final match.');
+    } finally {
+      setBusy(false);
+      setResetMatchTarget(null);
+    }
   };
 
-  const handleCompleteMatch = async (match, scores) => {
-    await knockoutService.completeKnockoutMatch(match, scores);
-    setFeedback('Championship Final completed!');
-    await refresh();
+  const handleResetStage = async () => {
+    setBusy(true);
+    setActionError('');
+    setFeedback('');
+    try {
+      await knockoutService.resetKnockoutStage('final');
+      setFeedback('Final match cleared.');
+      await refresh();
+    } catch (err) {
+      setActionError(err.message || 'Unable to reset Final.');
+    } finally {
+      setBusy(false);
+      setConfirmResetStage(false);
+    }
   };
 
   return (
@@ -79,15 +101,28 @@ export default function Finals() {
         title="Championship Final"
         description="The 2 Semi-Final winners compete on Court 1 for the tournament championship."
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            loading={refreshing}
-            onClick={refresh}
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              loading={refreshing}
+              onClick={refresh}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </Button>
+            {canManage && state?.finalMatch && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setConfirmResetStage(true)}
+                className="border-red-200 text-red-700 hover:bg-red-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset Final
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -217,7 +252,9 @@ export default function Finals() {
                 match={state.finalMatch}
                 stageStarted={state.finalStarted}
                 canScore={canScoreMatch(state.finalMatch)}
-                onOpenScore={setScoringMatch}
+                canReset={canManage}
+                scoringUrl={`${basePath}/knockout-scoring/final/${state.finalMatch.id}`}
+                onResetMatch={setResetMatchTarget}
               />
             </div>
           ) : (
@@ -229,14 +266,6 @@ export default function Finals() {
         </div>
       )}
 
-      <KnockoutScoreModal
-        key={scoringMatch?.id || 'empty'}
-        match={scoringMatch}
-        onClose={() => setScoringMatch(null)}
-        onSaved={handleSaveScore}
-        onCompleted={handleCompleteMatch}
-      />
-
       <ConfirmDialog
         open={confirmStart}
         title="Start Championship Final?"
@@ -245,6 +274,28 @@ export default function Finals() {
         loading={busy}
         onConfirm={() => void handleStartFinal()}
         onCancel={() => setConfirmStart(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(resetMatchTarget)}
+        title="Reset Final Match?"
+        description="This will reset the Final score to 0 – 0, clear the champion, and set the match status back to Upcoming."
+        confirmLabel="Reset Match"
+        variant="danger"
+        loading={busy}
+        onConfirm={() => void handleResetMatch()}
+        onCancel={() => setResetMatchTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmResetStage}
+        title="Clear Final Match?"
+        description="This will remove the Final match so Referee 1 can recreate it."
+        confirmLabel="Clear Final"
+        variant="danger"
+        loading={busy}
+        onConfirm={() => void handleResetStage()}
+        onCancel={() => setConfirmResetStage(false)}
       />
     </AppLayout>
   );

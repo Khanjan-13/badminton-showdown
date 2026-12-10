@@ -16,6 +16,7 @@ import CourtScoring from './pages/CourtScoring';
 import QuarterFinals from './pages/QuarterFinals';
 import SemiFinals from './pages/SemiFinals';
 import Finals from './pages/Finals';
+import KnockoutScoring from './pages/KnockoutScoring';
 
 export default function App() {
   return (
@@ -42,6 +43,7 @@ export default function App() {
               <Route path="/admin/quarter-finals" element={<QuarterFinals />} />
               <Route path="/admin/semi-finals" element={<SemiFinals />} />
               <Route path="/admin/finals" element={<Finals />} />
+              <Route path="/admin/knockout-scoring/:stage/:matchId" element={<KnockoutScoring />} />
               <Route path="/admin/knockouts" element={<Navigate to="/admin/quarter-finals" replace />} />
               <Route path="/admin/settings" element={<Settings />} />
             </Route>
@@ -57,6 +59,7 @@ export default function App() {
               <Route path="/referee/quarter-finals" element={<QuarterFinals />} />
               <Route path="/referee/semi-finals" element={<SemiFinals />} />
               <Route path="/referee/finals" element={<Finals />} />
+              <Route path="/referee/knockout-scoring/:stage/:matchId" element={<KnockoutScoring />} />
               <Route path="/referee/knockouts" element={<Navigate to="/referee/quarter-finals" replace />} />
             </Route>
 

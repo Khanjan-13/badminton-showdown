@@ -1,178 +1,23 @@
-import { useState } from 'react';
-import { CheckCircle2, Lock, Save, Trophy, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, Lock, Pencil, RotateCcw, Trophy } from 'lucide-react';
 import Card from '../common/Card';
 import Button from '../common/Button';
 import StatusBadge from '../common/StatusBadge';
-import ConfirmDialog from '../common/ConfirmDialog';
-import ScoreControlCard from '../scoring/ScoreControlCard';
-import { InlineAlert } from '../common/StateMessage';
 import { formatPlayers } from '../../utils/formatters';
-
-export function KnockoutScoreModal({ match, onClose, onSaved, onCompleted }) {
-  const [scoreA, setScoreA] = useState(() => Number(match?.scoreA) || 0);
-  const [scoreB, setScoreB] = useState(() => Number(match?.scoreB) || 0);
-  const [saving, setSaving] = useState(false);
-  const [completing, setCompleting] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [error, setError] = useState('');
-
-  if (!match) return null;
-
-  const isCompleted = match.status === 'Completed';
-  const projectedWinner =
-    scoreA > scoreB ? match.teamA : scoreB > scoreA ? match.teamB : null;
-
-  const handleSave = async () => {
-    setSaving(true);
-    setError('');
-    try {
-      await onSaved(match, { scoreA, scoreB });
-      onClose();
-    } catch (err) {
-      setError(err.message || 'Unable to save score.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleRequestComplete = () => {
-    setError('');
-    if (scoreA === scoreB) {
-      setError('A knockout match cannot finish with tied scores.');
-      return;
-    }
-    setConfirmOpen(true);
-  };
-
-  const handleConfirmComplete = async () => {
-    setCompleting(true);
-    setError('');
-    try {
-      await onCompleted(match, { scoreA, scoreB });
-      setConfirmOpen(false);
-      onClose();
-    } catch (err) {
-      setError(err.message || 'Unable to complete match.');
-      setConfirmOpen(false);
-    } finally {
-      setCompleting(false);
-    }
-  };
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
-      role="dialog"
-      aria-modal="true"
-    >
-      <div className="w-full max-w-2xl rounded-2xl border border-neutral-200 bg-[#F5F5F7] p-5 shadow-2xl sm:p-6">
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h3 className="text-lg font-semibold text-[#1D1D1F]">
-                {match.displayId || match.id} • Court {match.courtId}
-              </h3>
-              <StatusBadge status={match.status} size="md" />
-            </div>
-            <p className="text-xs text-[#6E6E73]">Single-game knockout match</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg bg-white p-1.5 text-neutral-500 shadow-2xs hover:text-neutral-800"
-            aria-label="Close scoring dialog"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        {error && (
-          <div className="mb-4">
-            <InlineAlert type="error" message={error} />
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <ScoreControlCard
-            label="Team A"
-            team={match.teamA}
-            score={scoreA}
-            isWinner={
-              isCompleted &&
-              match.winnerId != null &&
-              String(match.winnerId) === String(match.teamAId)
-            }
-            disabled={isCompleted || saving || completing}
-            onIncrement={() => setScoreA((s) => Math.max(0, s + 1))}
-            onDecrement={() => setScoreA((s) => Math.max(0, s - 1))}
-          />
-
-          <ScoreControlCard
-            label="Team B"
-            team={match.teamB}
-            score={scoreB}
-            isWinner={
-              isCompleted &&
-              match.winnerId != null &&
-              String(match.winnerId) === String(match.teamBId)
-            }
-            disabled={isCompleted || saving || completing}
-            onIncrement={() => setScoreB((s) => Math.max(0, s + 1))}
-            onDecrement={() => setScoreB((s) => Math.max(0, s - 1))}
-          />
-        </div>
-
-        {!isCompleted && (
-          <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-end">
-            <Button
-              variant="outline"
-              size="lg"
-              loading={saving}
-              disabled={completing}
-              onClick={handleSave}
-            >
-              <Save className="h-4 w-4" />
-              Save Score
-            </Button>
-            <Button
-              variant="success"
-              size="lg"
-              loading={completing}
-              disabled={saving}
-              onClick={handleRequestComplete}
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              Complete Match
-            </Button>
-          </div>
-        )}
-      </div>
-
-      <ConfirmDialog
-        open={confirmOpen}
-        title={`Complete ${match.displayId || match.id}?`}
-        description={
-          projectedWinner
-            ? `Final score ${scoreA} – ${scoreB}. ${projectedWinner.name} (${formatPlayers(projectedWinner)}) will advance.`
-            : 'Confirm completing this knockout match.'
-        }
-        confirmLabel="Complete Match"
-        variant="success"
-        loading={completing}
-        onConfirm={handleConfirmComplete}
-        onCancel={() => setConfirmOpen(false)}
-      />
-    </div>
-  );
-}
 
 export function KnockoutMatchCard({
   match,
   canScore,
+  canReset = false,
   stageStarted = true,
-  onOpenScore,
+  scoringUrl,
+  onResetMatch,
 }) {
   const isCompleted = match.status === 'Completed';
+  const hasProgress =
+    match.status !== 'Upcoming' ||
+    Number(match.scoreA) > 0 ||
+    Number(match.scoreB) > 0;
 
   return (
     <Card
@@ -254,7 +99,7 @@ export function KnockoutMatchCard({
         ))}
       </div>
 
-      <div className="mt-3 flex items-center justify-between border-t border-neutral-100 pt-2.5">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-2.5">
         {isCompleted ? (
           <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
             <Trophy className="h-3.5 w-3.5" />
@@ -270,22 +115,44 @@ export function KnockoutMatchCard({
           </span>
         )}
 
-        {!isCompleted &&
-          stageStarted &&
-          (canScore ? (
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => onOpenScore(match)}
-            >
-              Score Match
-            </Button>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#86868B]">
-              <Lock className="h-3 w-3" />
-              View only
-            </span>
-          ))}
+        {stageStarted && (
+          <div className="flex items-center gap-2">
+            {canReset && hasProgress && onResetMatch && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onResetMatch(match)}
+                className="border-red-200 text-red-700 hover:bg-red-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset
+              </Button>
+            )}
+
+            {canScore && scoringUrl ? (
+              <Link to={scoringUrl}>
+                <Button variant={isCompleted ? 'outline' : 'primary'} size="sm">
+                  {isCompleted ? (
+                    <>
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit Score
+                    </>
+                  ) : (
+                    <>
+                      Open Scoring
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </>
+                  )}
+                </Button>
+              </Link>
+            ) : !isCompleted ? (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#86868B]">
+                <Lock className="h-3 w-3" />
+                View only
+              </span>
+            ) : null}
+          </div>
+        )}
       </div>
     </Card>
   );

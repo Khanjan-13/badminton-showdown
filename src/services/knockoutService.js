@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabaseClient';
 import { supabasePublic } from '../lib/supabasePublicClient';
 import { getStoredSession } from './authService';
+import { canManageKnockoutDraws } from './knockoutHelpers';
 import { getLeaderboard } from './leaderboardService';
 import {
   buildQuarterFinalOverview,
@@ -18,17 +19,7 @@ const TABLE_BY_STAGE = {
   final: 'final_matches',
 };
 
-export function canManageKnockoutDraws(user) {
-  if (!user) return false;
-  const role = String(user.role || '').trim().toLowerCase();
-  if (role === 'admin') return true;
-  if (role !== 'referee') return false;
-
-  const email = String(user.email || '').toLowerCase();
-  const name = String(user.name || '').toLowerCase();
-  if (email.includes('khanjan') || name.includes('khanjan')) return true;
-  return Number(user.courtId) === 1;
-}
+export { canManageKnockoutDraws };
 
 function shuffleArray(items) {
   const arr = [...items];
@@ -230,8 +221,6 @@ export async function getKnockoutState() {
     return buildStageSummary(overview, qfRows, sfRows, finalRows, mockFlags);
   }
 
-  // Use authenticated client when logged in (so Ref 1 / Admin also see draft unstarted draws per RLS),
-  // or supabasePublic if anonymous.
   const session = getStoredSession();
   const readClient = session?.token ? supabase : supabasePublic;
 
@@ -286,7 +275,7 @@ function assertCanManageDraws() {
   const session = getStoredSession();
   if (!canManageKnockoutDraws(session?.user)) {
     throw new Error(
-      'Only Referee 1 (Khanjan) or Tournament Admin can shuffle or start knockout stages.'
+      'Only Referee 1 (Khanjan) or Tournament Admin can perform this action.'
     );
   }
   return session.user;
@@ -613,12 +602,24 @@ export async function saveKnockoutMatchScore(match, { scoreA, scoreB }) {
     throw new Error(`Unsupported knockout stage: ${match.stage}`);
   }
 
+  const isAlreadyCompleted = match.status === 'Completed';
+  if (isAlreadyCompleted && parsedA === parsedB) {
+    throw new Error('A completed match cannot end in a tie.');
+  }
+
+  const nextWinnerId = isAlreadyCompleted
+    ? parsedA > parsedB
+      ? match.teamAId
+      : match.teamBId
+    : null;
+
   const { error } = await supabase
     .from(table)
     .update({
       score_a: parsedA,
       score_b: parsedB,
-      status: 'live',
+      status: isAlreadyCompleted ? 'completed' : 'live',
+      winner_team_id: nextWinnerId,
       updated_by: session?.user?.id || null,
       updated_at: new Date().toISOString(),
     })
@@ -675,6 +676,74 @@ export async function completeKnockoutMatch(match, { scoreA, scoreB }) {
     })
     .eq('id', match.id);
 
+  if (error) throw error;
+  return getKnockoutState();
+}
+
+export async function resetKnockoutMatch(match) {
+  const user = assertCanManageDraws();
+
+  if (USE_MOCK) {
+    const db = loadMockDb();
+    db.matches = (db.matches || []).map((m) =>
+      String(m.id) === String(match.id)
+        ? {
+            ...m,
+            scoreA: 0,
+            scoreB: 0,
+            winnerId: null,
+            status: 'Upcoming',
+            lastUpdated: new Date().toISOString(),
+          }
+        : m
+    );
+    saveMockDb(db);
+    return getKnockoutState();
+  }
+
+  const table = TABLE_BY_STAGE[match.stage];
+  if (!table) {
+    throw new Error(`Unsupported knockout stage: ${match.stage}`);
+  }
+
+  const { error } = await supabase
+    .from(table)
+    .update({
+      score_a: 0,
+      score_b: 0,
+      winner_team_id: null,
+      status: 'upcoming',
+      updated_by: user.id || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', match.id);
+
+  if (error) throw error;
+  return getKnockoutState();
+}
+
+export async function resetKnockoutStage(stage) {
+  assertCanManageDraws();
+
+  if (USE_MOCK) {
+    const db = loadMockDb();
+    db.matches = (db.matches || []).filter((m) => m.stage !== stage);
+    db.knockoutFlags = {
+      ...(db.knockoutFlags || {}),
+      ...(stage === 'quarter_final' ? { qfStarted: false } : {}),
+      ...(stage === 'semi_final' ? { sfStarted: false } : {}),
+      ...(stage === 'final' ? { finalStarted: false } : {}),
+    };
+    saveMockDb(db);
+    return getKnockoutState();
+  }
+
+  const table = TABLE_BY_STAGE[stage];
+  if (!table) {
+    throw new Error(`Unsupported knockout stage: ${stage}`);
+  }
+
+  const { error } = await supabase.from(table).delete().neq('id', '');
   if (error) throw error;
   return getKnockoutState();
 }

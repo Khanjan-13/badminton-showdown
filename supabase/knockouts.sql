@@ -156,13 +156,13 @@ create policy "final_manage_delete" on public.final_matches
   for delete to authenticated
   using (public.is_admin_or_referee_1());
 
--- Updates: Referee 1/Admin can start/reshuffle; assigned court referee (Court 1 or 2) can score non-completed started matches
+-- Updates: Referee 1/Admin can start/reshuffle/reset; assigned court referee (Court 1 or 2) can score or edit completed matches on their court
 drop policy if exists "qf_update" on public.quarter_final_matches;
 create policy "qf_update" on public.quarter_final_matches
   for update to authenticated
   using (
     public.is_admin_or_referee_1()
-    or (is_started = true and lower(status) <> 'completed' and public.can_score_knockout_court(court))
+    or (is_started = true and public.can_score_knockout_court(court))
   )
   with check (
     public.is_admin_or_referee_1()
@@ -174,7 +174,7 @@ create policy "sf_update" on public.semi_final_matches
   for update to authenticated
   using (
     public.is_admin_or_referee_1()
-    or (is_started = true and lower(status) <> 'completed' and public.can_score_knockout_court(court))
+    or (is_started = true and public.can_score_knockout_court(court))
   )
   with check (
     public.is_admin_or_referee_1()
@@ -186,7 +186,7 @@ create policy "final_update" on public.final_matches
   for update to authenticated
   using (
     public.is_admin_or_referee_1()
-    or (is_started = true and lower(status) <> 'completed' and public.can_score_knockout_court(court))
+    or (is_started = true and public.can_score_knockout_court(court))
   )
   with check (
     public.is_admin_or_referee_1()

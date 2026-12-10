@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Play, RefreshCw, Shuffle } from 'lucide-react';
+import { ArrowRight, Play, RefreshCw, RotateCcw, Shuffle } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useAsyncData } from '../hooks/useAsyncData';
 import AppLayout from '../components/layout/AppLayout';
@@ -10,7 +10,6 @@ import Button from '../components/common/Button';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import {
   KnockoutMatchCard,
-  KnockoutScoreModal,
   WaitingForHostCard,
 } from '../components/tournament/KnockoutWidgets';
 import {
@@ -33,8 +32,8 @@ export default function QuarterFinals() {
   const [busy, setBusy] = useState('');
   const [feedback, setFeedback] = useState('');
   const [actionError, setActionError] = useState('');
-  const [scoringMatch, setScoringMatch] = useState(null);
   const [confirmAction, setConfirmAction] = useState(null);
+  const [resetMatchTarget, setResetMatchTarget] = useState(null);
 
   useEffect(() => {
     const unsubscribe = knockoutService.subscribeToKnockouts(() => {
@@ -82,16 +81,39 @@ export default function QuarterFinals() {
     }
   };
 
-  const handleSaveScore = async (match, scores) => {
-    await knockoutService.saveKnockoutMatchScore(match, scores);
-    setFeedback(`Saved score for ${match.displayId || match.id}.`);
-    await refresh();
+  const handleResetMatch = async () => {
+    if (!resetMatchTarget) return;
+    setBusy('reset-match');
+    setActionError('');
+    setFeedback('');
+    try {
+      await knockoutService.resetKnockoutMatch(resetMatchTarget);
+      setFeedback(
+        `Match ${resetMatchTarget.displayId || resetMatchTarget.id} reset to 0 – 0 (Upcoming).`
+      );
+      await refresh();
+    } catch (err) {
+      setActionError(err.message || 'Unable to reset match.');
+    } finally {
+      setBusy('');
+      setResetMatchTarget(null);
+    }
   };
 
-  const handleCompleteMatch = async (match, scores) => {
-    await knockoutService.completeKnockoutMatch(match, scores);
-    setFeedback(`Completed ${match.displayId || match.id}.`);
-    await refresh();
+  const handleResetStage = async () => {
+    setBusy('reset-stage');
+    setActionError('');
+    setFeedback('');
+    try {
+      await knockoutService.resetKnockoutStage('quarter_final');
+      setFeedback('Quarter-Final draw cleared. You can shuffle a fresh draw.');
+      await refresh();
+    } catch (err) {
+      setActionError(err.message || 'Unable to reset Quarter-Finals.');
+    } finally {
+      setBusy('');
+      setConfirmAction(null);
+    }
   };
 
   return (
@@ -116,6 +138,17 @@ export default function QuarterFinals() {
                 <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </Link>
+            {canManage && state?.qfMatches?.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setConfirmAction('reset-stage')}
+                className="border-red-200 text-red-700 hover:bg-red-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset Draw
+              </Button>
+            )}
           </>
         }
       />
@@ -301,7 +334,9 @@ export default function QuarterFinals() {
                         match={match}
                         stageStarted={state.qfStarted}
                         canScore={canScoreMatch(match)}
-                        onOpenScore={setScoringMatch}
+                        canReset={canManage}
+                        scoringUrl={`${basePath}/knockout-scoring/quarter_final/${match.id}`}
+                        onResetMatch={setResetMatchTarget}
                       />
                     ))}
                   </div>
@@ -312,32 +347,50 @@ export default function QuarterFinals() {
         </div>
       )}
 
-      <KnockoutScoreModal
-        key={scoringMatch?.id || 'empty'}
-        match={scoringMatch}
-        onClose={() => setScoringMatch(null)}
-        onSaved={handleSaveScore}
-        onCompleted={handleCompleteMatch}
-      />
-
       <ConfirmDialog
         open={Boolean(confirmAction)}
         title={
           confirmAction === 'start'
             ? 'Start Quarter-Finals?'
-            : 'Reshuffle Quarter-Final Matches?'
+            : confirmAction === 'reset-stage'
+              ? 'Reset Quarter-Final Draw?'
+              : 'Reshuffle Quarter-Final Matches?'
         }
         description={
           confirmAction === 'start'
             ? 'This will make the Quarter-Final matchups visible to Referee 2 and enable scoring on Court 1 and Court 2.'
-            : 'This will randomly reassign the 8 qualified teams across Court 1 and Court 2.'
+            : confirmAction === 'reset-stage'
+              ? 'This will clear all Quarter-Final matches and scores so Referee 1 can generate a fresh draw.'
+              : 'This will randomly reassign the 8 qualified teams across Court 1 and Court 2.'
         }
-        confirmLabel={confirmAction === 'start' ? 'Start Quarter-Finals' : 'Reshuffle'}
+        confirmLabel={
+          confirmAction === 'start'
+            ? 'Start Quarter-Finals'
+            : confirmAction === 'reset-stage'
+              ? 'Reset Draw'
+              : 'Reshuffle'
+        }
+        variant={confirmAction === 'reset-stage' ? 'danger' : 'primary'}
         loading={Boolean(busy)}
         onConfirm={() =>
-          confirmAction === 'start' ? void handleStart() : void handleShuffle()
+          confirmAction === 'start'
+            ? void handleStart()
+            : confirmAction === 'reset-stage'
+              ? void handleResetStage()
+              : void handleShuffle()
         }
         onCancel={() => setConfirmAction(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(resetMatchTarget)}
+        title={`Reset Match ${resetMatchTarget?.displayId || resetMatchTarget?.id}?`}
+        description="This will reset the score to 0 – 0, clear the winner, and set the match status back to Upcoming."
+        confirmLabel="Reset Match"
+        variant="danger"
+        loading={busy === 'reset-match'}
+        onConfirm={() => void handleResetMatch()}
+        onCancel={() => setResetMatchTarget(null)}
       />
     </AppLayout>
   );

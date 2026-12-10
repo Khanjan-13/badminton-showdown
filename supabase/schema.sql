@@ -184,7 +184,7 @@ create policy "settings_knockout_referee_write" on public.settings
     and public.current_user_court() in (1, 2)
   );
 
--- Matches updatable by Admin (any match) or Referee (assigned court, non-completed)
+-- Matches updatable by Admin (any match) or Referee (assigned court, including editing completed matches) or Referee 1 (reset)
 drop policy if exists "matches_admin_update" on public.matches;
 create policy "matches_admin_update" on public.matches
   for update to authenticated
@@ -196,12 +196,11 @@ create policy "matches_referee_update" on public.matches
   for update to authenticated
   using (
     public.current_user_role() = 'referee'
-    and court = public.current_user_court()
-    and status <> 'Completed'
+    and (court = public.current_user_court() or public.current_user_court() = 1)
   )
   with check (
     public.current_user_role() = 'referee'
-    and court = public.current_user_court()
+    and (court = public.current_user_court() or public.current_user_court() = 1)
   );
 
 -- Audit log insertable by authenticated officials, readable by admin

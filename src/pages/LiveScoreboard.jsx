@@ -154,7 +154,86 @@ export default function LiveScoreboard() {
           <ErrorState message={error} onRetry={() => loadScoreboard(false)} />
         ) : (
           <div className="space-y-8">
-            {/* 1. Three Active Court Sections */}
+            {/* 1. Find Your Court & Match (Top Search) */}
+            <section>
+              <Card padding="p-5 sm:p-6">
+                <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <MapPin className="h-4 w-4 text-[#2563EB]" />
+                      <h2 className="text-base font-semibold text-[#1D1D1F]">
+                        Find Your Court &amp; Match
+                      </h2>
+                    </div>
+                    <p className="mt-1 text-xs text-[#6E6E73] sm:text-sm">
+                      Enter your player name or team name to check which court your match is on.
+                    </p>
+                  </div>
+
+                  <div className="relative w-full md:w-80">
+                    <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+                    <input
+                      type="search"
+                      value={playerQuery}
+                      onChange={(e) => setPlayerQuery(e.target.value)}
+                      placeholder="Type your name (e.g. Khanjan)..."
+                      aria-label="Search player or team court"
+                      className="h-11 w-full rounded-xl border border-neutral-200 bg-[#FBFBFD] pr-4 pl-10 text-sm text-[#1D1D1F] placeholder:text-neutral-400 focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {playerQuery.trim() !== '' && (
+                  <div className="mt-5 border-t border-neutral-100 pt-4">
+                    {playerMatches.length === 0 ? (
+                      <p className="text-sm text-[#6E6E73]">
+                        No matches found for &ldquo;{playerQuery.trim()}&rdquo;. Check spelling or search by team number.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                        {playerMatches.map((m) => (
+                          <div
+                            key={m.id}
+                            className="flex flex-col justify-between rounded-xl border border-neutral-200/90 bg-[#FBFBFD] p-4"
+                          >
+                            <div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 rounded-md bg-[#2563EB] px-2.5 py-1 text-xs font-semibold text-white">
+                                  <MapPin className="h-3 w-3" />
+                                  Court {m.courtId}
+                                </span>
+                                <StatusBadge status={m.status} />
+                              </div>
+
+                              <div className="mt-2.5 text-xs font-semibold text-[#86868B]">
+                                {m.displayId || m.id} • Round {m.round}
+                              </div>
+                              <div className="mt-1 text-sm font-semibold text-[#1D1D1F]">
+                                {m.teamA?.name} vs {m.teamB?.name}
+                              </div>
+                              <div className="mt-0.5 text-xs text-[#6E6E73]">
+                                {formatPlayers(m.teamA)} • {formatPlayers(m.teamB)}
+                              </div>
+                            </div>
+
+                            {m.status !== 'Upcoming' && (
+                              <div className="mt-3 flex items-center justify-between border-t border-neutral-200/70 pt-2.5 text-xs">
+                                <span className="text-[#6E6E73]">Score</span>
+                                <span className="font-bold text-[#1D1D1F] tabular-nums">
+                                  {m.scoreA} – {m.scoreB}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </Card>
+            </section>
+
+            {/* 2. Three Active Court Sections */}
             <section>
               <div className="mb-4 flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -264,7 +343,7 @@ export default function LiveScoreboard() {
               </div>
             </section>
 
-            {/* 2. Court-Wise Upcoming Matches (3 Boxes) */}
+            {/* 3. Court-Wise Upcoming Matches (3 Boxes) */}
             <section>
               <div className="mb-4 flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -340,85 +419,6 @@ export default function LiveScoreboard() {
                   </Card>
                 ))}
               </div>
-            </section>
-
-            {/* 3. Find Your Court & Match */}
-            <section>
-              <Card padding="p-5 sm:p-6">
-                <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <MapPin className="h-4 w-4 text-[#2563EB]" />
-                      <h2 className="text-base font-semibold text-[#1D1D1F]">
-                        Find Your Court &amp; Match
-                      </h2>
-                    </div>
-                    <p className="mt-1 text-xs text-[#6E6E73] sm:text-sm">
-                      Enter your player name or team name to check which court your match is on.
-                    </p>
-                  </div>
-
-                  <div className="relative w-full md:w-80">
-                    <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-                    <input
-                      type="search"
-                      value={playerQuery}
-                      onChange={(e) => setPlayerQuery(e.target.value)}
-                      placeholder="Type your name (e.g. Khanjan)..."
-                      aria-label="Search player or team court"
-                      className="h-11 w-full rounded-xl border border-neutral-200 bg-[#FBFBFD] pr-4 pl-10 text-sm text-[#1D1D1F] placeholder:text-neutral-400 focus:border-[#2563EB] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                {playerQuery.trim() !== '' && (
-                  <div className="mt-5 border-t border-neutral-100 pt-4">
-                    {playerMatches.length === 0 ? (
-                      <p className="text-sm text-[#6E6E73]">
-                        No matches found for &ldquo;{playerQuery.trim()}&rdquo;. Check spelling or search by team number.
-                      </p>
-                    ) : (
-                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-                        {playerMatches.map((m) => (
-                          <div
-                            key={m.id}
-                            className="flex flex-col justify-between rounded-xl border border-neutral-200/90 bg-[#FBFBFD] p-4"
-                          >
-                            <div>
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 rounded-md bg-[#2563EB] px-2.5 py-1 text-xs font-semibold text-white">
-                                  <MapPin className="h-3 w-3" />
-                                  Court {m.courtId}
-                                </span>
-                                <StatusBadge status={m.status} />
-                              </div>
-
-                              <div className="mt-2.5 text-xs font-semibold text-[#86868B]">
-                                {m.displayId || m.id} • Round {m.round}
-                              </div>
-                              <div className="mt-1 text-sm font-semibold text-[#1D1D1F]">
-                                {m.teamA?.name} vs {m.teamB?.name}
-                              </div>
-                              <div className="mt-0.5 text-xs text-[#6E6E73]">
-                                {formatPlayers(m.teamA)} • {formatPlayers(m.teamB)}
-                              </div>
-                            </div>
-
-                            {m.status !== 'Upcoming' && (
-                              <div className="mt-3 flex items-center justify-between border-t border-neutral-200/70 pt-2.5 text-xs">
-                                <span className="text-[#6E6E73]">Score</span>
-                                <span className="font-bold text-[#1D1D1F] tabular-nums">
-                                  {m.scoreA} – {m.scoreB}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </Card>
             </section>
 
             {/* 4. Group Standings (A-D) & Quarter-Finals */}

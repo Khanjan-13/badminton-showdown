@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabaseClient';
+import { canManageKnockoutDraws } from './knockoutHelpers';
 import { getStoredSession } from './authService';
 import { getLeaderboard } from './leaderboardService';
 import { getPublicScoreboard } from './publicScoreboardService';
@@ -356,13 +357,6 @@ export async function updateScore(matchId, scorePayloadOrA, maybeScoreB) {
       if (Number(session.user.courtId) !== current.courtId) {
         throw new Error('Referees can only update scores for their assigned court.');
       }
-      if (current.status === 'Completed') {
-        throw new Error('Referees cannot edit a completed match.');
-      }
-    }
-
-    if (current.status === 'Completed' && !db.settings.allowScoreCorrection) {
-      throw new Error('Score correction for completed matches is disabled in settings.');
     }
 
     let nextWinnerId = current.winnerId;
@@ -391,31 +385,6 @@ export async function updateScore(matchId, scorePayloadOrA, maybeScoreB) {
     return enrichMatch(db.matches[index], teamMap);
   }
 
-  // Primary path: Supabase RPC `update_match_score`
-  const { data: rpcData, error: rpcError } = await supabase.rpc(
-    'update_match_score',
-    {
-      p_match_id: matchId,
-      p_score_a: parsedA,
-      p_score_b: parsedB,
-    }
-  );
-
-  if (!rpcError) {
-    if (rpcData && typeof rpcData === 'object') {
-      const normalized = normalizeMatch(rpcData);
-      if (normalized?.teamA && normalized?.teamB) return normalized;
-    }
-    return getMatchById(matchId);
-  }
-
-  // Fallback if `update_match_score` RPC does not exist yet
-  const isMissingRpc =
-    rpcError.code === 'PGRST202' || rpcError.code === '42883';
-  if (!isMissingRpc) {
-    throw rpcError;
-  }
-
   const { data: current, error: fetchError } = await supabase
     .from('matches')
     .select('*')
@@ -427,6 +396,32 @@ export async function updateScore(matchId, scorePayloadOrA, maybeScoreB) {
   const isCompleted = normalizeStatus(current.status) === 'Completed';
   if (isCompleted && parsedA === parsedB) {
     throw new Error('A completed match cannot end in a tie.');
+  }
+
+  // Primary path for active/upcoming matches: Supabase RPC `update_match_score`
+  if (!isCompleted) {
+    const { data: rpcData, error: rpcError } = await supabase.rpc(
+      'update_match_score',
+      {
+        p_match_id: matchId,
+        p_score_a: parsedA,
+        p_score_b: parsedB,
+      }
+    );
+
+    if (!rpcError) {
+      if (rpcData && typeof rpcData === 'object') {
+        const normalized = normalizeMatch(rpcData);
+        if (normalized?.teamA && normalized?.teamB) return normalized;
+      }
+      return getMatchById(matchId);
+    }
+
+    const isMissingRpc =
+      rpcError.code === 'PGRST202' || rpcError.code === '42883';
+    if (!isMissingRpc) {
+      throw rpcError;
+    }
   }
 
   const { error: updateError } = await supabase
@@ -461,9 +456,6 @@ export async function completeMatch(matchId, payload = {}) {
     if (session?.user?.role === 'referee') {
       if (Number(session.user.courtId) !== current.courtId) {
         throw new Error('Referees can only complete matches on their assigned court.');
-      }
-      if (current.status === 'Completed') {
-        throw new Error('This match has already been completed.');
       }
     }
 
@@ -559,6 +551,46 @@ export async function completeMatch(matchId, payload = {}) {
     .eq('id', matchId);
 
   if (updateError) throw updateError;
+  return getMatchById(matchId);
+}
+
+export async function resetMatch(matchId) {
+  const session = getStoredSession();
+  if (!canManageKnockoutDraws(session?.user)) {
+    throw new Error('Only Referee 1 (Khanjan) or Tournament Admin can reset matches.');
+  }
+
+  if (USE_MOCK) {
+    await delay(200);
+    const db = loadMockDb();
+    const index = db.matches.findIndex((m) => m.id === matchId);
+    if (index === -1) throw new Error(`Match ${matchId} not found.`);
+
+    db.matches[index] = {
+      ...db.matches[index],
+      scoreA: 0,
+      scoreB: 0,
+      winnerId: null,
+      status: 'Upcoming',
+      lastUpdated: new Date().toISOString(),
+    };
+    saveMockDb(db);
+    const teamMap = new Map(db.teams.map((t) => [String(t.id), t]));
+    return enrichMatch(db.matches[index], teamMap);
+  }
+
+  const { error } = await supabase
+    .from('matches')
+    .update({
+      score_a: 0,
+      score_b: 0,
+      winner_team_id: null,
+      status: 'upcoming',
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', matchId);
+
+  if (error) throw error;
   return getMatchById(matchId);
 }
 
