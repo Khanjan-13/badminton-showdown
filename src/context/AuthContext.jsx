@@ -1,9 +1,42 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { supabase } from '../lib/supabaseClient';
 import * as authService from '../services/authService';
 import { AuthContext } from './authContextStore';
 
+const USE_MOCK = import.meta.env.VITE_USE_MOCK_DATA === 'true';
+
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(() => authService.getStoredSession());
+
+  useEffect(() => {
+    if (USE_MOCK) return undefined;
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, sbSession) => {
+      if (event === 'SIGNED_OUT' || !sbSession) {
+        authService.clearSession();
+        setSession(null);
+        return;
+      }
+
+      if (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') {
+        const current = authService.getStoredSession();
+        if (current && current.user?.id === sbSession.user?.id) {
+          const updated = {
+            token: sbSession.access_token,
+            user: current.user,
+          };
+          authService.persistSession(updated);
+          setSession(updated);
+        }
+      }
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, []);
 
   const login = useCallback(async (email, password) => {
     const newSession = await authService.login(email, password);
@@ -12,7 +45,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(() => {
-    authService.logout();
+    void authService.logout().catch(() => {});
     setSession(null);
   }, []);
 

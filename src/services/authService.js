@@ -1,6 +1,7 @@
-import { AUTH_STORAGE_KEY, callApi } from './api';
+import { supabase } from '../lib/supabaseClient';
 import { MOCK_AUTH_USERS } from '../data/mockData';
 
+export const AUTH_STORAGE_KEY = 'shuttleos_auth_session';
 const USE_MOCK = import.meta.env.VITE_USE_MOCK_DATA === 'true';
 
 function delay(ms = 350) {
@@ -28,6 +29,12 @@ export function normalizeUser(rawUser) {
   return {
     ...rawUser,
     id: rawUser.id ?? rawUser.user_id ?? '',
+    name:
+      rawUser.name ??
+      rawUser.display_name ??
+      rawUser.full_name ??
+      rawUser.email ??
+      'Official',
     role,
     courtId,
   };
@@ -54,6 +61,45 @@ export function persistSession(session) {
 
 export function clearSession() {
   localStorage.removeItem(AUTH_STORAGE_KEY);
+}
+
+export async function resolveSupabaseUserProfile(authUser) {
+  if (!authUser) return null;
+
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', authUser.id)
+    .single();
+
+  if (profileError) {
+    throw profileError;
+  }
+
+  const isActive = profile.is_active ?? profile.active ?? true;
+  if (!isActive) {
+    throw new Error('Your account is inactive.');
+  }
+
+  return normalizeUser({
+    ...profile,
+    id: authUser.id,
+    email: profile.email || authUser.email,
+  });
+}
+
+export async function getCurrentUser() {
+  if (USE_MOCK) {
+    return getStoredSession()?.user ?? null;
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) return null;
+
+  return resolveSupabaseUserProfile(user);
 }
 
 export async function login(email, password) {
@@ -88,27 +134,33 @@ export async function login(email, password) {
     return session;
   }
 
-  const data = await callApi(
-    'login',
-    {
-      email: normalizedEmail,
-      password: normalizedPassword,
-    },
-    { skipAuth: true }
-  );
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: normalizedEmail,
+    password: normalizedPassword,
+  });
 
-  if (!data?.token || !data?.user) {
-    throw new Error('Invalid authentication response from server.');
+  if (error) throw error;
+
+  let normalizedUser;
+  try {
+    normalizedUser = await resolveSupabaseUserProfile(data.user);
+  } catch (profileError) {
+    await supabase.auth.signOut().catch(() => {});
+    throw profileError;
   }
 
   const session = {
-    token: data.token,
-    user: normalizeUser(data.user),
+    token: data.session?.access_token || 'supabase-session',
+    user: normalizedUser,
   };
   persistSession(session);
   return session;
 }
 
-export function logout() {
+export async function logout() {
   clearSession();
+  if (!USE_MOCK) {
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+  }
 }

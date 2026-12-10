@@ -189,7 +189,7 @@ export default function Matches() {
                     className="transition-colors hover:bg-neutral-50/80"
                   >
                     <td className="px-4 py-3.5 font-semibold text-[#1D1D1F] tabular-nums">
-                      {match.id}
+                      {match.displayId || match.id}
                     </td>
                     <td className="px-4 py-3.5 text-[#424245]">
                       Round {match.round}

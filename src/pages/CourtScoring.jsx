@@ -57,7 +57,7 @@ function MatchScoringConsole({ match, onMatchUpdated }) {
       setScoreA(updated.scoreA);
       setScoreB(updated.scoreB);
       setSuccessMsg(
-        `Score saved for ${updated.id} (${updated.scoreA} – ${updated.scoreB}).`
+        `Score saved for ${updated.displayId || updated.id} (${updated.scoreA} – ${updated.scoreB}).`
       );
     } catch (err) {
       setActionError(err.message || 'Failed to save score.');
@@ -90,7 +90,7 @@ function MatchScoringConsole({ match, onMatchUpdated }) {
       setScoreA(completed.scoreA);
       setScoreB(completed.scoreB);
       setSuccessMsg(
-        `Match ${completed.id} completed. Winner: ${completed.winner?.name || 'Recorded'}.`
+        `Match ${completed.displayId || completed.id} completed. Winner: ${completed.winner?.name || 'Recorded'}.`
       );
       setConfirmCompleteOpen(false);
     } catch (err) {
@@ -147,7 +147,11 @@ function MatchScoringConsole({ match, onMatchUpdated }) {
           label="Team A"
           team={match.teamA}
           score={scoreA}
-          isWinner={isCompleted && match.winnerId === match.teamAId}
+          isWinner={
+            isCompleted &&
+            match.winnerId != null &&
+            String(match.winnerId) === String(match.teamAId)
+          }
           disabled={isCompleted || saving || completing}
           onIncrement={() => setScoreA((s) => Math.max(0, s + 1))}
           onDecrement={() => setScoreA((s) => Math.max(0, s - 1))}
@@ -157,7 +161,11 @@ function MatchScoringConsole({ match, onMatchUpdated }) {
           label="Team B"
           team={match.teamB}
           score={scoreB}
-          isWinner={isCompleted && match.winnerId === match.teamBId}
+          isWinner={
+            isCompleted &&
+            match.winnerId != null &&
+            String(match.winnerId) === String(match.teamBId)
+          }
           disabled={isCompleted || saving || completing}
           onIncrement={() => setScoreB((s) => Math.max(0, s + 1))}
           onDecrement={() => setScoreB((s) => Math.max(0, s - 1))}
@@ -215,7 +223,7 @@ function MatchScoringConsole({ match, onMatchUpdated }) {
 
       <ConfirmDialog
         open={confirmCompleteOpen}
-        title={`Complete Match ${match.id}?`}
+        title={`Complete Match ${match.displayId || match.id}?`}
         description={
           projectedWinner
             ? `Final score ${scoreA} – ${scoreB}. ${projectedWinner.name} (${formatPlayers(projectedWinner)}) will be recorded as the winner. Once completed, referees cannot edit this match.`
@@ -348,7 +356,7 @@ export default function CourtScoring() {
             </div>
             {activeMatch && (
               <p className="mt-0.5 text-xs text-[#6E6E73] sm:text-sm">
-                Round {activeMatch.round} • Match {activeMatch.id} • Single Game
+                Round {activeMatch.round} • Match {activeMatch.displayId || activeMatch.id} • Single Game
               </p>
             )}
           </div>
@@ -392,7 +400,7 @@ export default function CourtScoring() {
                       : 'border-neutral-200 bg-white text-[#424245] hover:bg-neutral-50'
                   }`}
                 >
-                  <span className="font-semibold">{m.id}</span>
+                  <span className="font-semibold">{m.displayId || m.id}</span>
                   <span className="text-[#86868B]">R{m.round}</span>
                   <StatusBadge status={m.status} />
                 </button>

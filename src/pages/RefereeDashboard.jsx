@@ -96,7 +96,7 @@ export default function RefereeDashboard() {
                   <div>
                     <div className="flex items-center gap-2.5">
                       <span className="text-sm font-semibold text-[#1D1D1F]">
-                        {currentMatch.id} • Round {currentMatch.round}
+                        {currentMatch.displayId || currentMatch.id} • Round {currentMatch.round}
                       </span>
                       <StatusBadge status={currentMatch.status} size="md" />
                     </div>
@@ -172,7 +172,7 @@ export default function RefereeDashboard() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-semibold text-[#86868B]">
-                            {match.id} • Round {match.round}
+                            {match.displayId || match.id} • Round {match.round}
                           </span>
                           <StatusBadge status={match.status} />
                         </div>
@@ -219,7 +219,7 @@ export default function RefereeDashboard() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-semibold text-[#86868B]">
-                            {match.id} • Round {match.round}
+                            {match.displayId || match.id} • Round {match.round}
                           </span>
                           <StatusBadge status={match.status} />
                         </div>

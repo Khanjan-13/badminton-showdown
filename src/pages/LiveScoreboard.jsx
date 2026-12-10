@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Clock, CheckCircle2, Radio, RefreshCw, Trophy } from 'lucide-react';
 import BrandLogo from '../components/common/BrandLogo';
 import Card from '../components/common/Card';
@@ -9,21 +9,57 @@ import {
   ErrorState,
   LoadingState,
 } from '../components/common/StateMessage';
-import { usePolling } from '../hooks/usePolling';
-import * as tournamentService from '../services/tournamentService';
+import {
+  getPublicScoreboard,
+  subscribeToScoreboard,
+} from '../services/publicScoreboardService';
 import { formatPlayers, formatTimestamp } from '../utils/formatters';
 
 export default function LiveScoreboard() {
-  const fetcher = useCallback(
-    () => tournamentService.getPublicScoreboard(),
-    []
-  );
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
 
-  const { data, loading, refreshing, error, refresh } = usePolling(
-    fetcher,
-    5000,
-    true
-  );
+  const loadScoreboard = useCallback(async (isBackground = false) => {
+    if (isBackground) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+
+    try {
+      const result = await getPublicScoreboard();
+      setData(result);
+      setError('');
+    } catch (err) {
+      setError(err.message || 'Unable to load live scoreboard.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    Promise.resolve().then(() => {
+      if (active) {
+        void loadScoreboard(false);
+      }
+    });
+
+    const unsubscribe = subscribeToScoreboard(() => {
+      if (active) {
+        void loadScoreboard(true);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [loadScoreboard]);
 
   return (
     <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F]">
@@ -53,17 +89,17 @@ export default function LiveScoreboard() {
 
             <button
               type="button"
-              onClick={refresh}
+              onClick={() => loadScoreboard(true)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-[#424245] transition hover:bg-neutral-50"
-              title="Auto-refreshes every 5 seconds"
+              title="Connected to live updates — click to refresh manually"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-[#2563EB]' : ''}`}
               />
               <span className="hidden sm:inline">
                 {data?.lastSyncedAt
-                  ? `Synced ${formatTimestamp(data.lastSyncedAt)}`
-                  : 'Auto 5s'}
+                  ? `Live • ${formatTimestamp(data.lastSyncedAt)}`
+                  : 'Realtime'}
               </span>
             </button>
           </div>
@@ -74,7 +110,7 @@ export default function LiveScoreboard() {
         {loading && !data ? (
           <LoadingState message="Connecting to live tournament feed..." />
         ) : error && !data ? (
-          <ErrorState message={error} onRetry={refresh} />
+          <ErrorState message={error} onRetry={() => loadScoreboard(false)} />
         ) : (
           <div className="space-y-8">
             {/* Three Court Sections */}
@@ -114,7 +150,7 @@ export default function LiveScoreboard() {
                             </div>
                             {match && (
                               <div className="text-xs font-medium text-[#6E6E73]">
-                                Match {match.id} • Round {match.round}
+                                Match {match.displayId || match.id} • Round {match.round}
                               </div>
                             )}
                           </div>
@@ -131,12 +167,16 @@ export default function LiveScoreboard() {
                               {
                                 team: match.teamA,
                                 score: match.scoreA,
-                                isWinner: match.winnerId === match.teamAId,
+                                isWinner:
+                                  match.winnerId != null &&
+                                  String(match.winnerId) === String(match.teamAId),
                               },
                               {
                                 team: match.teamB,
                                 score: match.scoreB,
-                                isWinner: match.winnerId === match.teamBId,
+                                isWinner:
+                                  match.winnerId != null &&
+                                  String(match.winnerId) === String(match.teamBId),
                               },
                             ].map((side, idx) => (
                               <div
@@ -172,8 +212,8 @@ export default function LiveScoreboard() {
                         <div className="mt-4 flex items-center justify-between border-t border-neutral-100 pt-3 text-xs text-[#6E6E73]">
                           <span className="font-medium text-[#86868B]">Next up:</span>
                           <span className="truncate font-medium text-[#1D1D1F]">
-                            {court.nextMatch.id} • {court.nextMatch.teamA?.name} vs{' '}
-                            {court.nextMatch.teamB?.name}
+                            {court.nextMatch.displayId || court.nextMatch.id} •{' '}
+                            {court.nextMatch.teamA?.name} vs {court.nextMatch.teamB?.name}
                           </span>
                         </div>
                       )}
@@ -209,7 +249,7 @@ export default function LiveScoreboard() {
                         >
                           <div className="min-w-0">
                             <div className="text-xs font-semibold text-[#86868B]">
-                              {m.id} • Round {m.round} • Court {m.courtId}
+                              {m.displayId || m.id} • Round {m.round} • Court {m.courtId}
                             </div>
                             <div className="mt-0.5 truncate text-sm font-semibold text-[#1D1D1F]">
                               {m.teamA?.name} vs {m.teamB?.name}
@@ -248,7 +288,7 @@ export default function LiveScoreboard() {
                         >
                           <div className="min-w-0">
                             <div className="text-xs font-semibold text-[#86868B]">
-                              {m.id} • Court {m.courtId}
+                              {m.displayId || m.id} • Court {m.courtId}
                             </div>
                             <div className="mt-0.5 truncate text-sm font-semibold text-[#1D1D1F]">
                               {m.teamA?.name} vs {m.teamB?.name}

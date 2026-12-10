@@ -22,7 +22,7 @@ export default function CourtStatusCard({ court, onOpenMatch, large = false }) {
             </span>
             {match && (
               <span className="text-xs font-medium text-[#86868B]">
-                • {match.id} • Round {match.round}
+                • {match.displayId || match.id} • Round {match.round}
               </span>
             )}
           </div>
@@ -36,8 +36,20 @@ export default function CourtStatusCard({ court, onOpenMatch, large = false }) {
         {match ? (
           <div className="mt-4 space-y-2.5">
             {[
-              { team: match.teamA, score: match.scoreA, isWinner: match.winnerId === match.teamAId },
-              { team: match.teamB, score: match.scoreB, isWinner: match.winnerId === match.teamBId },
+              {
+                team: match.teamA,
+                score: match.scoreA,
+                isWinner:
+                  match.winnerId != null &&
+                  String(match.winnerId) === String(match.teamAId),
+              },
+              {
+                team: match.teamB,
+                score: match.scoreB,
+                isWinner:
+                  match.winnerId != null &&
+                  String(match.winnerId) === String(match.teamBId),
+              },
             ].map((side, idx) => (
               <div
                 key={idx}
