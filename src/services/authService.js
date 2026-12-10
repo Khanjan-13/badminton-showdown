@@ -11,8 +11,8 @@ function delay(ms = 350) {
 function parseCourtId(rawCourt) {
   if (rawCourt === null || rawCourt === undefined || rawCourt === '') return null;
   if (typeof rawCourt === 'number') return Number.isFinite(rawCourt) ? rawCourt : null;
-  const match = String(rawCourt).match(/\d+/);
-  return match ? Number(match[0]) : null;
+  const match = String(rawCourt).trim().match(/^(?:court\s*)?(\d{1,2})$/i);
+  return match ? Number(match[1]) : null;
 }
 
 export function normalizeUser(rawUser) {
@@ -20,10 +20,10 @@ export function normalizeUser(rawUser) {
   const role = String(rawUser.role || '').trim().toLowerCase();
   const courtId = parseCourtId(
     rawUser.courtId ??
-      rawUser.court_id ??
       rawUser.assigned_court ??
       rawUser.assignedCourt ??
-      rawUser.court
+      rawUser.court ??
+      rawUser.court_id
   );
 
   return {
